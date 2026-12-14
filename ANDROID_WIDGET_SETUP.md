@@ -10,7 +10,14 @@ Dayboard is packaged with **Capacitor** and includes a native Android home scree
 - **Progress, Streak & Medicine Alerts:** Displays daily completion progress, streak badge, and a clickable banner whenever a medicine dose is due.
 - **Light & Dark Mode:** Automatically adapts to your Android system theme and supports resizing (`4×3` default).
 
-## Build & Install on Your Android Phone
+## Option A: Get the APK Automatically via GitHub (No Android Studio Needed)
+
+1. Push these changes to your GitHub repository (using the **GitHub** button in AI Studio).
+2. Open your repository on GitHub → click the **Actions** tab → open the **Build Dayboard Android APK** run.
+3. Download the **Dayboard-Android-APK** artifact, unzip it, and install `app-debug.apk` on your Android phone.
+4. Open **Dayboard**, sign in, and long-press your home screen → **Widgets** → **Dayboard** to add the widget.
+
+## Option B: Build Locally with Android Studio
 
 1. **Pull changes to your laptop & install dependencies**
    ```bash

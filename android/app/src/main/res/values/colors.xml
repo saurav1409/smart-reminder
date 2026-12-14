@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="colorPrimary">#6C5CE7</color>
+    <color name="colorPrimaryDark">#5242C9</color>
+    <color name="colorAccent">#6C5CE7</color>
+
     <color name="widget_bg">#F7F6FF</color>
     <color name="widget_border">#E5E2F5</color>
     <color name="widget_card_bg">#FFFFFF</color>

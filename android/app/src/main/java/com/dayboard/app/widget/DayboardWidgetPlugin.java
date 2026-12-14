@@ -89,7 +89,7 @@ public class DayboardWidgetPlugin extends Plugin {
             }
             result.put("launchAction", launchObj);
         } else {
-            result.put("launchAction", JSObject.NULL);
+            result.put("launchAction", JSONObject.NULL);
         }
 
         call.resolve(result);
