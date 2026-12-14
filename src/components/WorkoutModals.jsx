@@ -18,34 +18,72 @@ const formatSetsSummary = (setsData = []) => {
     .join(' · ');
 };
 
+let sharedWorkoutAudioCtx = null;
+
+const getSharedWorkoutAudioCtx = () => {
+  if (typeof window === 'undefined') return null;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedWorkoutAudioCtx || sharedWorkoutAudioCtx.state === 'closed') {
+    sharedWorkoutAudioCtx = new AudioCtx();
+  }
+  return sharedWorkoutAudioCtx;
+};
+
+// Must be called synchronously inside a user tap/click so iOS Safari & Android Chrome
+// unlock Web Audio for the later setInterval completion chime.
+const unlockWorkoutAudio = () => {
+  try {
+    const ctx = getSharedWorkoutAudioCtx();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    const buf = ctx.createBuffer(1, 1, 22050);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.start(0);
+  } catch {
+    // AudioContext unavailable
+  }
+};
+
 const playRestCompleteCue = () => {
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate([180, 90, 180]);
+      navigator.vibrate([300, 120, 300, 120, 400]);
     }
   } catch {
     // Vibration unavailable
   }
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const beep = (startOffset, freq) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.001, ctx.currentTime + startOffset);
-      gain.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + startOffset + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + startOffset + 0.22);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(ctx.currentTime + startOffset);
-      osc.stop(ctx.currentTime + startOffset + 0.24);
+    const ctx = getSharedWorkoutAudioCtx();
+    if (!ctx) return;
+    const playChime = () => {
+      const beep = (startOffset, freq, duration = 0.24) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + startOffset;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(0.35, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + duration + 0.02);
+      };
+      beep(0, 660, 0.2);
+      beep(0.22, 880, 0.2);
+      beep(0.44, 1100, 0.34);
     };
-    beep(0, 660);
-    beep(0.24, 880);
-    window.setTimeout(() => ctx.close().catch(() => {}), 700);
+    if (ctx.state === 'suspended') {
+      ctx.resume().then(playChime).catch(() => {});
+    } else {
+      playChime();
+    }
   } catch {
     // AudioContext blocked or unsupported
   }
@@ -507,6 +545,7 @@ export function WorkoutLogModal({
   }, [restRunning]);
 
   const startRestTimer = (seconds) => {
+    unlockWorkoutAudio();
     setRestDuration(seconds);
     setRestRemaining(seconds);
     setRestCompleted(false);
@@ -666,7 +705,10 @@ export function WorkoutLogModal({
                 {!restCompleted && (
                   <button
                     type="button"
-                    onClick={() => setRestRunning((r) => !r)}
+                    onClick={() => {
+                      if (!restRunning) unlockWorkoutAudio();
+                      setRestRunning((r) => !r);
+                    }}
                     className="rounded-lg bg-paper border border-line px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-mist transition"
                   >
                     {restRunning ? 'Pause' : 'Resume'}
