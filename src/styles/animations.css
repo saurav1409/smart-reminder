@@ -1,0 +1,367 @@
+/* =============================================================================
+ * Micro-animation additions for Dayboard
+ * Add these to whichever global stylesheet already defines your existing
+ * classes (animate-fade-in, animate-in, chart-line-draw, confetti-piece,
+ * animate-level-glow, animate-level-pop, task-column-slide, side-rail-motion).
+ * Nothing here renames or removes those — it only adds new classes/keyframes.
+ * ========================================================================== */
+
+/* ---------------------------------------------------------------------------
+ * 1. Task completion — settle-and-collapse
+ * Applied via `task-completing` class on the root task row in TaskList.jsx,
+ * driven by TaskBoard's `completingTaskId` state (see integration note at the
+ * bottom of TaskBoard.jsx). Duration must match TASK_COMPLETE_ANIMATION_MS.
+ * ------------------------------------------------------------------------- */
+@keyframes task-complete-pulse {
+  0%   { transform: scale(1);    opacity: 1; }
+  40%  { transform: scale(0.97); opacity: 0.6; }
+  100% { transform: scale(1);    opacity: 0; height: 0; margin: 0; padding: 0; overflow: hidden; }
+}
+.task-completing {
+  animation: task-complete-pulse 360ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------------------
+ * 2. Checkbox / complete button — radial fill on press
+ * Add the `check-btn` class to the complete button in TaskList.jsx.
+ * ------------------------------------------------------------------------- */
+.check-btn {
+  position: relative;
+  overflow: hidden;
+}
+.check-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: currentColor;
+  transform: scale(0);
+  opacity: 0.15;
+  transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  pointer-events: none;
+}
+.check-btn:active::after {
+  transform: scale(2.2);
+}
+
+/* ---------------------------------------------------------------------------
+ * 3. XP / progress bar fill — shimmer sweep
+ * Applied to the gradient fill div inside progress bars (today's %, XP bar,
+ * habit target progress). Class: `xp-fill`.
+ * ------------------------------------------------------------------------- */
+@keyframes xp-shimmer {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(200%); }
+}
+.xp-fill {
+  position: relative;
+  overflow: hidden;
+}
+.xp-fill::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: xp-shimmer 2.2s ease-in-out infinite;
+}
+
+/* ---------------------------------------------------------------------------
+ * 4. Streak flame — subtle idle flicker
+ * Applied to the 🔥 icon spans. Class: `streak-flame`. Used sparingly by
+ * design — only on the Quick Glance rail and the Rewards dashboard streak
+ * numbers, not every flame emoji in the document.
+ * ------------------------------------------------------------------------- */
+@keyframes flame-flicker {
+  0%, 100% { transform: scale(1)    rotate(-1deg); }
+  50%      { transform: scale(1.06) rotate(1deg); }
+}
+.streak-flame {
+  display: inline-block;
+  animation: flame-flicker 2.4s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+
+/* ---------------------------------------------------------------------------
+ * 5. Modal entrance — staggered backdrop + card settle
+ * Replaces the old `animate-fade-in` (backdrop) / `animate-in fade-in
+ * zoom-in-95` (card) combo used on all five modals in TaskBoard.jsx.
+ * The card is deliberately delayed ~60ms so the backdrop dims first.
+ * ------------------------------------------------------------------------- */
+@keyframes modal-backdrop-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes modal-card-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0)    scale(1); }
+}
+.modal-backdrop {
+  animation: modal-backdrop-in 180ms ease-out forwards;
+}
+.modal-card {
+  animation: modal-card-in 220ms cubic-bezier(0.16, 1, 0.3, 1) 60ms backwards;
+}
+
+/* ---------------------------------------------------------------------------
+ * 6. Card hover — gentle lift
+ * Applied to achievement cards, workout-breakdown cards, stat tiles, habit
+ * rows, and shopping/link list items. Class: `hover-lift`.
+ * ------------------------------------------------------------------------- */
+.hover-lift {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms ease;
+}
+.hover-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.12);
+}
+
+/* ---------------------------------------------------------------------------
+ * 7. Frosted-glass column surfaces (light & smoked dark mode)
+ * Driven by CSS custom properties set on `.dayboard-root`.
+ * ------------------------------------------------------------------------- */
+.board-glass {
+  background-color: rgba(var(--board-surface-rgb, 255, 255, 255), var(--board-surface-alpha, 1)) !important;
+  backdrop-filter: blur(var(--board-blur, 0px)) saturate(1.22);
+  -webkit-backdrop-filter: blur(var(--board-blur, 0px)) saturate(1.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, var(--board-highlight-alpha, 0)),
+    0 10px 30px -14px rgba(15, 23, 42, 0.14);
+  transition:
+    background-color 260ms ease,
+    backdrop-filter 260ms ease,
+    border-color 260ms ease,
+    box-shadow 260ms ease;
+}
+
+.theme-dark .board-glass {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, var(--board-highlight-alpha, 0.08)),
+    0 14px 36px -14px rgba(2, 6, 23, 0.55);
+}
+
+.board-glass-card {
+  background-color: rgba(var(--board-card-rgb, 255, 255, 255), var(--board-card-alpha, 1));
+  backdrop-filter: blur(calc(var(--board-blur, 0px) * 0.65)) saturate(1.14);
+  -webkit-backdrop-filter: blur(calc(var(--board-blur, 0px) * 0.65)) saturate(1.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, var(--board-highlight-alpha, 0)),
+    0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+.theme-dark .board-glass-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, var(--board-highlight-alpha, 0.06)),
+    0 2px 8px rgba(2, 6, 23, 0.35);
+}
+
+/* ---------------------------------------------------------------------------
+ * 7b. Shooting stars (night / dusk sky) & All-Caught-Up celebration glow
+ * ------------------------------------------------------------------------- */
+@keyframes sky-shooting-star {
+  0%, 82% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scaleX(0.4);
+  }
+  86% {
+    opacity: 0.95;
+    transform: translate3d(65px, 28px, 0) scaleX(1);
+  }
+  94%, 100% {
+    opacity: 0;
+    transform: translate3d(185px, 80px, 0) scaleX(0.75);
+  }
+}
+
+.sky-shooting-star {
+  animation: sky-shooting-star 11s cubic-bezier(0.2, 0.8, 0.3, 1) infinite;
+  transform-origin: left center;
+}
+
+@keyframes celebrate-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.12), 0 0 32px -6px rgba(108, 92, 231, 0.22);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(16, 185, 129, 0), 0 0 42px -2px rgba(20, 184, 166, 0.32);
+  }
+}
+
+.celebrate-aura {
+  animation: celebrate-glow 3.4s ease-in-out infinite;
+}
+
+/* ---------------------------------------------------------------------------
+ * 8. Staggered task card cascade & smooth subtask drawer reveal
+ * ------------------------------------------------------------------------- */
+@keyframes task-card-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.task-card-enter {
+  animation: task-card-rise 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--stagger-i, 0), 10) * 34ms);
+}
+
+@keyframes subtask-drawer-slide {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.subtask-drawer-enter {
+  animation: subtask-drawer-slide 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ---------------------------------------------------------------------------
+ * 9. Checkbox celebration burst & gentle ambient float
+ * ------------------------------------------------------------------------- */
+@keyframes check-ring-burst {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.15);
+  }
+}
+
+.check-burst-ring {
+  position: absolute;
+  inset: -2px;
+  border-radius: 10px;
+  border: 2px solid #10b981;
+  pointer-events: none;
+  animation: check-ring-burst 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes float-gentle {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+.float-gentle {
+  animation: float-gentle 3.8s ease-in-out infinite;
+}
+
+@keyframes tab-ambient-breathe {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.07); }
+}
+
+.tab-slider-lively {
+  animation: tab-ambient-breathe 3.2s ease-in-out infinite;
+}
+
+/* ---------------------------------------------------------------------------
+ * 10. User motion preferences: Calm & Off
+ * ------------------------------------------------------------------------- */
+[data-motion='calm'] .task-card-enter {
+  animation-duration: 180ms;
+  animation-delay: 0ms;
+}
+
+[data-motion='calm'] .float-gentle,
+[data-motion='calm'] .tab-slider-lively,
+[data-motion='calm'] .sky-shooting-star,
+[data-motion='calm'] .celebrate-aura,
+[data-motion='calm'] .xp-fill::after,
+[data-motion='calm'] .streak-flame {
+  animation: none !important;
+}
+
+[data-motion='off'] .task-column-slide,
+[data-motion='off'] .task-card-enter,
+[data-motion='off'] .subtask-drawer-enter,
+[data-motion='off'] .task-completing,
+[data-motion='off'] .check-burst-ring,
+[data-motion='off'] .check-btn::after,
+[data-motion='off'] .xp-fill::after,
+[data-motion='off'] .streak-flame,
+[data-motion='off'] .float-gentle,
+[data-motion='off'] .tab-slider-lively,
+[data-motion='off'] .sky-shooting-star,
+[data-motion='off'] .celebrate-aura,
+[data-motion='off'] .side-rail-motion,
+[data-motion='off'] .modal-backdrop,
+[data-motion='off'] .modal-card,
+[data-motion='off'] .hover-lift,
+[data-motion='off'] .sky-star-twinkle,
+[data-motion='off'] .sky-celestial-pulse,
+[data-motion='off'] .sky-cloud-glide {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* ---------------------------------------------------------------------------
+ * 11. Reduced-motion safety net
+ * All of the above respect prefers-reduced-motion by collapsing to instant
+ * state changes, matching accessibility best practice.
+ * ------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .task-completing,
+  .task-card-enter,
+  .subtask-drawer-enter,
+  .check-burst-ring,
+  .float-gentle,
+  .tab-slider-lively,
+  .sky-shooting-star,
+  .celebrate-aura,
+  .check-btn::after,
+  .xp-fill::after,
+  .streak-flame,
+  .modal-backdrop,
+  .modal-card,
+  .hover-lift {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* -------------------------------------------------------------------------
+ * 12. Utility entrance animations used across components
+ *     (previously referenced but never defined, so they snapped in).
+ * ------------------------------------------------------------------------- */
+@keyframes util-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes util-drawer-slide-in {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+.animate-fade-in,
+.animate-in {
+  animation: util-fade-in 200ms ease-out both;
+}
+.drawer-slide-in {
+  animation: util-drawer-slide-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+[data-motion='off'] .animate-fade-in,
+[data-motion='off'] .animate-in,
+[data-motion='off'] .drawer-slide-in {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-in,
+  .drawer-slide-in {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,297 @@
+import { isTaskScheduledOnDate } from '../recurrence.js';
+import { formatLocalDate, localDayDiff, parseLocalDate } from './dateUtils.js';
+
+export const getWorkoutLogs = (task) =>
+  task?.workoutLogs || (task?.workoutMetrics ? [task.workoutMetrics] : []);
+
+export const isWorkoutTask = (task) =>
+  Boolean(
+    task &&
+    !task.isDeleted &&
+    !task.parentId &&
+    (task.column === 'workout' || task.previousColumn === 'workout')
+  );
+
+/**
+ * Checks whether a workout task is specifically scheduled on `date` for calendar display.
+ * Unlike `isTaskActiveOnDate`, One Time tasks only appear on their exact `startDate`.
+ */
+export function isWorkoutScheduledOnDate(task, date) {
+  if (!isWorkoutTask(task) || !task.startDate) return false;
+  const day = new Date(date);
+  day.setHours(0, 0, 0, 0);
+  const dateStr = formatLocalDate(day);
+  if (task.skippedDates?.includes(dateStr)) return false;
+
+  const normalizedFreq = (task.frequency || 'One Time').toLowerCase();
+  if (normalizedFreq === 'one time') {
+    return task.startDate === dateStr;
+  }
+
+  return isTaskScheduledOnDate(task, day);
+}
+
+/**
+ * Builds the workout summary for a single local date (`YYYY-MM-DD`):
+ * - `scheduledTasks`: workout tasks scheduled for that date
+ * - `completedEntries`: logged workout entries on that date (`{ task, log, logIndex }`)
+ * - `pendingScheduledTasks`: scheduled workout tasks without a log on that date
+ * - `status`: 'all-completed' | 'worked-out' | 'scheduled' | 'rest'
+ */
+export function getWorkoutDaySummary(tasks = [], dateStr) {
+  const date = parseLocalDate(dateStr);
+  if (!date) {
+    return {
+      dateStr,
+      scheduledTasks: [],
+      completedEntries: [],
+      pendingScheduledTasks: [],
+      status: 'rest',
+    };
+  }
+
+  const scheduledTasks = tasks.filter((task) => isWorkoutScheduledOnDate(task, date));
+  const completedEntries = [];
+  const completedTaskIds = new Set();
+
+  tasks.forEach((task) => {
+    if (!task || task.isDeleted || task.parentId) return;
+    const logs = getWorkoutLogs(task);
+    logs.forEach((log, logIndex) => {
+      if (log?.date === dateStr) {
+        completedEntries.push({ task, log, logIndex });
+        completedTaskIds.add(task.id);
+      }
+    });
+  });
+
+  const pendingScheduledTasks = scheduledTasks.filter((task) => !completedTaskIds.has(task.id));
+
+  let status = 'rest';
+  if (completedEntries.length > 0) {
+    status = scheduledTasks.length > 0 && pendingScheduledTasks.length === 0
+      ? 'all-completed'
+      : 'worked-out';
+  } else if (scheduledTasks.length > 0) {
+    status = 'scheduled';
+  }
+
+  return {
+    dateStr,
+    scheduledTasks,
+    completedEntries,
+    pendingScheduledTasks,
+    status,
+  };
+}
+
+/**
+ * Builds a Monday-first calendar grid of cells for a given year and 0-indexed month.
+ */
+export function buildMonthCalendarCells(year, month) {
+  const firstOfMonth = new Date(year, month, 1);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  // Convert JS Sun=0..Sat=6 to Mon=0..Sun=6
+  const leadingEmpty = (firstOfMonth.getDay() + 6) % 7;
+
+  const cells = [];
+  for (let i = leadingEmpty - 1; i >= 0; i--) {
+    const d = new Date(year, month, -i);
+    cells.push({ dateStr: formatLocalDate(d), dayNumber: d.getDate(), inCurrentMonth: false, isSunday: d.getDay() === 0 });
+  }
+  for (let day = 1; day <= daysInMonth; day++) {
+    const d = new Date(year, month, day);
+    cells.push({ dateStr: formatLocalDate(d), dayNumber: day, inCurrentMonth: true, isSunday: d.getDay() === 0 });
+  }
+  const trailingCount = (7 - (cells.length % 7)) % 7;
+  for (let day = 1; day <= trailingCount; day++) {
+    const d = new Date(year, month + 1, day);
+    cells.push({ dateStr: formatLocalDate(d), dayNumber: day, inCurrentMonth: false, isSunday: d.getDay() === 0 });
+  }
+
+  return cells;
+}
+
+/**
+ * Returns the latest workout log date (`YYYY-MM-DD`) across all non-deleted tasks,
+ * or `null` if no workout has ever been logged.
+ */
+export function getLastWorkoutDate(tasks = []) {
+  let latest = null;
+  tasks.forEach((task) => {
+    if (!task || task.isDeleted) return;
+    getWorkoutLogs(task).forEach((log) => {
+      if (typeof log?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(log.date)) {
+        if (!latest || log.date > latest) latest = log.date;
+      }
+    });
+  });
+  return latest;
+}
+
+/**
+ * Number of local calendar days since the most recent logged workout across all exercises.
+ * Returns `null` if no workout has ever been logged, `0` if a workout was logged today.
+ */
+export function getDaysSinceLastWorkout(tasks = [], now = new Date()) {
+  const lastDateStr = getLastWorkoutDate(tasks);
+  if (!lastDateStr) return null;
+  const parsed = parseLocalDate(lastDateStr);
+  if (!parsed) return null;
+  return localDayDiff(parsed.getTime(), now);
+}
+
+/**
+ * Number of local calendar days since a specific exercise (matched by name) was last logged.
+ */
+export function getDaysSinceExerciseLastLogged(exerciseName, tasks = [], now = new Date()) {
+  const target = (exerciseName || '').trim().toLowerCase();
+  if (!target) return null;
+  const matchingTasks = tasks.filter(
+    (t) => t && !t.isDeleted && (t.content || '').trim().toLowerCase() === target
+  );
+  return getDaysSinceLastWorkout(matchingTasks, now);
+}
+
+/**
+ * Estimates 1-Rep Max using the Epley formula: `weight * (1 + reps / 30)`.
+ * Returns 0 for bodyweight/invalid inputs and exact `weight` for 1-rep sets.
+ */
+export function estimateOneRepMax(weight, reps) {
+  const w = parseFloat(weight);
+  const r = parseFloat(reps);
+  if (!Number.isFinite(w) || w <= 0 || !Number.isFinite(r) || r <= 0) return 0;
+  if (r <= 1) return Math.round(w * 10) / 10;
+  return Math.round(w * (1 + r / 30) * 10) / 10;
+}
+
+const matchesExerciseTask = (task, targetName, exerciseId = null) => {
+  if (!task || task.isDeleted) return false;
+  if (exerciseId && task.exerciseId === exerciseId) return true;
+  if (!targetName) return false;
+  return (task.content || '').trim().toLowerCase() === targetName;
+};
+
+/**
+ * Returns the most recent logged session (`{ date, setsData }`) for an exercise,
+ * optionally preferring logs on or before `beforeDate`.
+ */
+export function getLastExerciseLog(
+  exerciseName,
+  tasks = [],
+  { beforeDate = null, exerciseId = null } = {}
+) {
+  const targetName = (exerciseName || '').trim().toLowerCase();
+  if (!targetName && !exerciseId) return null;
+
+  const allLogs = [];
+  tasks.forEach((task) => {
+    if (!matchesExerciseTask(task, targetName, exerciseId)) return;
+    getWorkoutLogs(task).forEach((log, idx) => {
+      if (!log || !Array.isArray(log.setsData) || log.setsData.length === 0) return;
+      allLogs.push({
+        date: log.date || '',
+        order: idx,
+        setsData: log.setsData.map((s) => ({
+          weight: s.weight ?? '',
+          reps: s.reps ?? '',
+        })),
+      });
+    });
+  });
+
+  if (allLogs.length === 0) return null;
+
+  const sortLatestFirst = (a, b) =>
+    (b.date || '').localeCompare(a.date || '') || b.order - a.order;
+
+  if (beforeDate) {
+    const prior = allLogs.filter((l) => l.date && l.date <= beforeDate).sort(sortLatestFirst);
+    if (prior.length > 0) {
+      return { date: prior[0].date, setsData: prior[0].setsData };
+    }
+  }
+
+  allLogs.sort(sortLatestFirst);
+  return { date: allLogs[0].date, setsData: allLogs[0].setsData };
+}
+
+/**
+ * Computes daily workout progression (max weight, total reps, total volume, estimated 1RM,
+ * best single-set reps) and all-time Personal Records for an exercise.
+ */
+export function computeWorkoutAnalysis(exerciseName, tasks = [], exerciseId = null) {
+  const targetName = (exerciseName || '').trim().toLowerCase();
+  const dailyMap = new Map();
+  let totalSessions = 0;
+
+  tasks.forEach((task) => {
+    if (!matchesExerciseTask(task, targetName, exerciseId)) return;
+    getWorkoutLogs(task).forEach((metrics) => {
+      if (!metrics?.date) return;
+      totalSessions += 1;
+      const day = dailyMap.get(metrics.date) || {
+        date: metrics.date,
+        weight: 0,
+        reps: 0,
+        volume: 0,
+        est1RM: 0,
+        bestSetReps: 0,
+        setsCount: 0,
+      };
+
+      (metrics.setsData || []).forEach((set) => {
+        const w = parseFloat(set.weight) || 0;
+        const r = parseFloat(set.reps) || 0;
+        day.setsCount += 1;
+        if (w > day.weight) day.weight = w;
+        if (r > 0) {
+          day.reps += r;
+          if (r > day.bestSetReps) day.bestSetReps = r;
+        }
+        if (w > 0 && r > 0) {
+          day.volume += w * r;
+          const e1rm = estimateOneRepMax(w, r);
+          if (e1rm > day.est1RM) day.est1RM = e1rm;
+        }
+      });
+
+      day.volume = Math.round(day.volume * 10) / 10;
+      dailyMap.set(metrics.date, day);
+    });
+  });
+
+  const dailyPoints = Array.from(dailyMap.values())
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((day) => ({ ...day, label: day.date.slice(5) }));
+
+  const pickBest = (key) => {
+    let best = null;
+    dailyPoints.forEach((p) => {
+      if (p[key] > 0 && (!best || p[key] > best.value)) {
+        best = { value: p[key], date: p.date };
+      }
+    });
+    return best;
+  };
+
+  const hasWeightedData = dailyPoints.some((p) => p.weight > 0);
+  const latestSession = dailyPoints.length > 0 ? dailyPoints[dailyPoints.length - 1] : null;
+  const previousSession = dailyPoints.length > 1 ? dailyPoints[dailyPoints.length - 2] : null;
+
+  return {
+    dailyPoints,
+    hasWeightedData,
+    totalSessions,
+    totalDays: dailyPoints.length,
+    latestSession,
+    previousSession,
+    prs: {
+      bestWeight: pickBest('weight'),
+      best1RM: pickBest('est1RM'),
+      bestVolume: pickBest('volume'),
+      bestReps: pickBest('reps'),
+      bestSetReps: pickBest('bestSetReps'),
+    },
+  };
+}

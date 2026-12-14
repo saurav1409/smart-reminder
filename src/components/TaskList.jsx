@@ -1,0 +1,964 @@
+import { useMemo, useState } from 'react';
+import {
+  BarChart3,
+  Bell,
+  CheckCircle2,
+  GripVertical,
+  Play,
+  Sparkles,
+  Timer,
+  X,
+} from 'lucide-react';
+import { formatLocalDate } from '../utils/dateUtils';
+import {
+  formatReminderLabel,
+  getDaysSinceLastAction,
+  getDueDateStatus,
+  isTaskReminderDue,
+  normalizeProgressNotes,
+} from '../utils/taskReminderUtils';
+import { getDaysSinceExerciseLastLogged } from '../utils/workoutUtils';
+import OfficerSearchSelect from './OfficerSearchSelect';
+
+// Define the matching theme tint for hover per column
+const COLUMN_HOVER_TINTS = {
+  today: 'hover:bg-[#F2F0FF]',     // Soft violet hover
+  work: 'hover:bg-[#FFF7E6]',      // Soft amber hover
+  workout: 'hover:bg-[#E6F8F6]',   // Soft teal hover
+  habit: 'hover:bg-[#F3E8FF]',     // Soft purple hover
+};
+
+const CATEGORY_META = {
+  today: { label: 'Today', icon: '☀️', badge: 'bg-violet-soft/80 text-violet border-violet/20', cardEdge: 'border-l-violet' },
+  weekend: { label: 'Today', icon: '☀️', badge: 'bg-violet-soft/80 text-violet border-violet/20', cardEdge: 'border-l-violet' },
+  work: { label: 'Work', icon: '💼', badge: 'bg-amber-soft/80 text-amber-dark border-amber/30', cardEdge: 'border-l-amber' },
+  workout: { label: 'Workout', icon: '⚡', badge: 'bg-teal-soft/70 text-teal-dark border-teal/25', cardEdge: 'border-l-teal' },
+  habit: { label: 'Skills', icon: '🎯', badge: 'bg-purple-100 text-purple-700 border-purple-200', cardEdge: 'border-l-purple-500' },
+  completed: { label: 'Completed', icon: '✔', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', cardEdge: 'border-l-emerald-500' },
+};
+
+const isLongRemark = (remarks) =>
+  typeof remarks === 'string' && (remarks.length > 95 || remarks.includes('\n'));
+
+export default function TaskList({ 
+  rootTasks, 
+  sortedTasks, 
+  expandedTasks, 
+  onTaskClick, 
+  onComplete, 
+  onSkip, 
+  onDeferToTomorrow,
+  onMoveToToday,
+  onEdit, 
+  onDelete, 
+  onReorder,
+  onMoveToTop,
+  onReorderSubtasks,
+  onAddSubtask,
+  onOpenHistory,
+  onOpenAnalysis,
+  onStartFocus,
+  onOpenHabitLog,
+  onOpenHabitHistory,
+  activeFocusTaskId = null,
+  onTouchTask,
+  onAddWorkNote,
+  onOpenReminder,
+  onTagClick,
+  onOfficerClick,
+  onAssignOfficer,
+  officers = [],
+  now,
+  accent, 
+  isToday,
+  activeTab = 'today',
+  completingTaskId = null,
+  showCategoryBadge = false,
+  searchQuery = '',
+  onClearSearch = null,
+  autoExpandParentIds = null,
+  isAllDoneToday = false,
+  completedTodayCount = 0,
+}) {
+  const [draggedId, setDraggedId] = useState(null);
+  const [xpPopIds, setXpPopIds] = useState({});
+  const [expandedRemarks, setExpandedRemarks] = useState({});
+  const [noteTaskId, setNoteTaskId] = useState(null);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [noteError, setNoteError] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+  const [subtaskTaskId, setSubtaskTaskId] = useState(null);
+  const [subtaskDrafts, setSubtaskDrafts] = useState({});
+  const [savingSubtaskParentId, setSavingSubtaskParentId] = useState(null);
+  const [officerPickerTaskId, setOfficerPickerTaskId] = useState(null);
+  const [savingOfficerTaskId, setSavingOfficerTaskId] = useState(null);
+
+  const subtasksByParent = useMemo(() => {
+    const map = new Map();
+    sortedTasks.forEach((t) => {
+      if (!t || t.isDeleted || !t.parentId) return;
+      const list = map.get(t.parentId);
+      if (list) list.push(t);
+      else map.set(t.parentId, [t]);
+    });
+    return map;
+  }, [sortedTasks]);
+
+  const openNoteEditor = (taskId) => {
+    setNoteTaskId((curr) => (curr === taskId ? null : taskId));
+    setNoteDraft('');
+    setNoteError('');
+  };
+
+  const handleSaveNote = async (e, task) => {
+    e.preventDefault();
+    if (!onAddWorkNote || savingNote) return;
+    setSavingNote(true);
+    setNoteError('');
+    try {
+      const result = await onAddWorkNote(task, noteDraft);
+      if (result?.ok) {
+        setNoteDraft('');
+        setNoteTaskId(null);
+        setExpandedRemarks((prev) => ({ ...prev, [task.id]: true }));
+      } else {
+        setNoteError(result?.error || 'Could not save note.');
+      }
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  const handleSaveInlineSubtask = async (e, task, existingSubtasks) => {
+    e.preventDefault();
+    const draft = String(subtaskDrafts[task.id] || '').trim();
+    if (!onAddSubtask || !draft || savingSubtaskParentId) return;
+    setSavingSubtaskParentId(task.id);
+    try {
+      const ok = await onAddSubtask(task, draft, existingSubtasks);
+      if (ok !== false) {
+        setSubtaskDrafts((prev) => ({ ...prev, [task.id]: '' }));
+        if (!expandedTasks[task.id]) {
+          onTaskClick?.(task.id);
+        }
+      }
+    } finally {
+      setSavingSubtaskParentId(null);
+    }
+  };
+
+  const handleAssignOfficerInline = async (task, officerIdStr) => {
+    if (!onAssignOfficer || savingOfficerTaskId) return;
+    const selected = officerIdStr
+      ? officers.find((o) => String(o.id) === String(officerIdStr)) || null
+      : null;
+    setSavingOfficerTaskId(task.id);
+    try {
+      await onAssignOfficer(task, selected);
+      setOfficerPickerTaskId(null);
+    } finally {
+      setSavingOfficerTaskId(null);
+    }
+  };
+
+  // Shows a floating "+10 XP" badge over the checkbox briefly after completing a task
+  const triggerXpPop = (id) => {
+    setXpPopIds(prev => ({ ...prev, [id]: true }));
+    setTimeout(() => {
+      setXpPopIds(prev => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }, 900);
+  };
+
+  const handleDragStart = (e, id) => {
+    setDraggedId(id);
+    e.dataTransfer.setData('text/plain', id);
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+  };
+
+  const handleDrop = (e, targetId) => {
+    e.preventDefault();
+    if (draggedId && onReorder) {
+      onReorder(draggedId, targetId);
+    }
+    setDraggedId(null);
+  };
+
+  if (rootTasks.length === 0) {
+    const trimmedSearch = searchQuery.trim();
+    if (trimmedSearch) {
+      return (
+        <div className="py-20 text-center animate-fade-in">
+          <p className="text-ink-soft font-medium text-sm">
+            No tasks matching <span className="font-semibold text-ink">"{trimmedSearch}"</span>.
+          </p>
+          {onClearSearch && (
+            <button
+              type="button"
+              onClick={onClearSearch}
+              className="mt-3 px-4 py-2 rounded-xl bg-mist border border-line text-xs font-semibold text-ink-soft hover:text-ink hover:bg-line/50 transition active:scale-95"
+            >
+              Clear search
+            </button>
+          )}
+        </div>
+      );
+    }
+
+    if (isAllDoneToday) {
+      return (
+        <div className="py-16 px-4 text-center animate-fade-in">
+          <div className="celebrate-aura inline-flex items-center justify-center w-16 h-16 rounded-3xl bg-emerald-50 border border-emerald-200 text-emerald-600 mb-4">
+            <CheckCircle2 className="w-8 h-8" strokeWidth={2} />
+          </div>
+          <h3 className="font-display font-extrabold text-lg text-ink m-0">
+            All caught up for today!
+          </h3>
+          <p className="text-xs sm:text-sm text-ink-soft mt-1.5 mb-3 max-w-xs mx-auto">
+            You cleared every scheduled task for today. Take a breather or enjoy the sky.
+          </p>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-soft border border-violet/25 px-3.5 py-1 font-mono text-[11px] font-bold text-violet">
+            <Sparkles className="w-3.5 h-3.5" strokeWidth={2.2} />
+            <span>
+              {completedTodayCount} {completedTodayCount === 1 ? 'task' : 'tasks'} completed today
+            </span>
+          </span>
+        </div>
+      );
+    }
+
+    return (
+      <div className="py-20 text-center text-ink-faint font-medium text-sm animate-fade-in">
+        <div className="float-gentle inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-mist/70 border border-line/70 text-violet mb-3">
+          <Sparkles className="w-5 h-5" strokeWidth={2} />
+        </div>
+        <p className="m-0">No tasks here yet. Click "Add task" above to get started.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3 sm:gap-3.5">
+      {rootTasks.map((task, index) => {
+        const subtasks = subtasksByParent.get(task.id) || [];
+        const isExpanded =
+          Boolean(expandedTasks[task.id]) ||
+          Boolean(autoExpandParentIds && autoExpandParentIds.has(task.id));
+        const isCompleted = task.column === 'completed';
+        const isRecurring = Boolean(task.frequency && task.frequency !== 'One Time');
+        const canAddInlineSubtask = !isCompleted && task.taskType !== 'routine' && Boolean(onAddSubtask);
+        const showInlineSubtaskComposer =
+          canAddInlineSubtask && (isExpanded || subtaskTaskId === task.id);
+        const isBeingDragged = draggedId === task.id;
+        const isCompleting = completingTaskId === task.id;
+        const hoverTintClass = COLUMN_HOVER_TINTS[activeTab] || 'hover:bg-mist/30';
+        const showWorkAge = !isCompleted && task.column === 'work';
+        const daysSinceAction = showWorkAge ? getDaysSinceLastAction(task, subtasks, now || new Date()) : null;
+        const showWorkoutAge = !isCompleted && task.column === 'workout';
+        const daysSinceExercise = showWorkoutAge
+          ? getDaysSinceExerciseLastLogged(task.content, sortedTasks, now || new Date())
+          : null;
+        const isSkillTask = !isCompleted && task.column === 'habit';
+        const skillLoggedHours = isSkillTask
+          ? Math.round(
+              (task.habitLogs || []).reduce((sum, l) => sum + (Number(l.hours) || 0), 0) * 100
+            ) / 100
+          : 0;
+        const skillTargetHours = isSkillTask ? parseFloat(task.targetHours) || 0 : 0;
+        const hasReminder = !isCompleted && Boolean(task.reminderAt);
+        const reminderIsDue = hasReminder && isTaskReminderDue(task, now || new Date());
+        const dueStatus = !isCompleted && task.dueDate
+          ? getDueDateStatus(task.dueDate, formatLocalDate(now || new Date()))
+          : null;
+        const taskTags = Array.isArray(task.tags) ? task.tags.filter(Boolean) : [];
+        const hasOfficer = Boolean(task.officerName);
+        const showHighPriority = !isCompleted && task.priority === 'High';
+        const categoryKey = isCompleted && task.previousColumn ? task.previousColumn : task.column;
+        const categoryMeta = CATEGORY_META[categoryKey] || null;
+        const showCategoryPill = showCategoryBadge && Boolean(categoryMeta);
+        const cardEdgeClass =
+          (showCategoryBadge && categoryMeta?.cardEdge) || accent?.cardEdge || 'border-l-violet';
+        const hasLongRemark = isLongRemark(task.remarks);
+        const isRemarkExpanded = Boolean(expandedRemarks[task.id]);
+        const toggleRemark = () =>
+          setExpandedRemarks((prev) => ({ ...prev, [task.id]: !prev[task.id] }));
+        const progressNotes = normalizeProgressNotes(task.progressNotes);
+        const visibleProgressNotes = isRemarkExpanded ? progressNotes : progressNotes.slice(-1);
+
+        const workAgeBadgeClass =
+          daysSinceAction === 0
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            : daysSinceAction <= 2
+              ? 'bg-mist text-ink-soft border-line'
+              : daysSinceAction <= 6
+                ? 'bg-amber-soft/80 text-amber-dark border-amber/30'
+                : 'bg-coral-soft text-coral border-coral/25';
+
+        return (
+          <div
+            key={task.id}
+            style={{ '--stagger-i': index }}
+            draggable={!isCompleted && !!onReorder}
+            onDragStart={(e) => handleDragStart(e, task.id)}
+            onDragOver={handleDragOver}
+            onDrop={(e) => handleDrop(e, task.id)}
+            className={`board-glass-card task-card-enter ${officerPickerTaskId === task.id ? 'relative z-30' : ''} border border-t-line border-r-line border-b-line rounded-2xl p-3.5 sm:p-4 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 ${
+              hoverTintClass
+            } ${cardEdgeClass} border-l-4 ${isBeingDragged ? 'opacity-40 scale-95 rotate-1 shadow-xl' : ''} ${
+              isCompleted ? 'opacity-70 bg-mist/40' : ''
+            } ${isCompleting ? 'task-completing' : ''}`}
+          >
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 w-full">
+                {!isCompleted && onReorder && (
+                  <span className="hidden sm:inline-flex items-center text-ink-faint cursor-grab active:cursor-grabbing mt-1 select-none hover:text-ink transition-colors">
+                    <GripVertical className="w-3.5 h-3.5" strokeWidth={2} />
+                  </span>
+                )}
+                <div className="relative flex-none">
+                  <button
+                    onClick={() => {
+                      if (!isCompleted && task.column !== 'workout' && task.column !== 'habit') {
+                        triggerXpPop(task.id);
+                      }
+                      onComplete(task.id);
+                    }}
+                    aria-label={isCompleted ? `Mark "${task.content}" incomplete` : `Complete "${task.content}"`}
+                    className={`check-btn relative before:absolute before:-inset-2.5 before:content-[''] w-6 h-6 rounded-lg border-2 flex items-center justify-center flex-none transition-all duration-200 transform active:scale-75 mt-0.5 ${
+                      isCompleted 
+                        ? 'bg-emerald-500 border-emerald-500 text-white scale-105 shadow-xs' 
+                        : 'border-line hover:border-ink-faint hover:bg-mist/50'
+                    }`}
+                  >
+                    <span className={`transition-opacity duration-200 ${isCompleted ? 'opacity-100' : 'opacity-0'}`}>✓</span>
+                  </button>
+                  {xpPopIds[task.id] && (
+                    <>
+                      <span className="check-burst-ring" aria-hidden="true" />
+                      <span className="xp-float pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 text-xs font-bold text-emerald-500 whitespace-nowrap z-10">
+                        +10 XP
+                      </span>
+                    </>
+                  )}
+                </div>
+                <div
+                  className={`flex-1 min-w-0 ${subtasks.length > 0 || hasLongRemark ? 'cursor-pointer' : ''}`}
+                  onClick={() => {
+                    if (subtasks.length > 0) {
+                      onTaskClick(task.id);
+                    } else if (hasLongRemark) {
+                      toggleRemark();
+                    }
+                  }}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className={`font-semibold text-sm block min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere] transition-all duration-300 ${
+                      isCompleted ? 'line-through text-ink-faint translate-x-0.5' : 'text-ink'
+                    }`}>
+                      {task.content}
+                    </span>
+                    {task.taskType === 'routine' && (
+                      <span className="flex-none rounded-full bg-violet-soft/70 px-2 py-1 text-[10px] font-semibold text-violet">
+                        ↻ {task.routineLists?.[task.routineIndex]?.name || 'Routine'}
+                      </span>
+                    )}
+                    {subtasks.length > 0 && (
+                      <span className="flex items-center gap-1 text-[11px] font-mono text-ink-faint flex-none select-none">
+                        <span className={`inline-block transition-transform duration-200 ${isExpanded ? 'rotate-90' : ''}`}>
+                          ▸
+                        </span>
+                        {subtasks.length}
+                      </span>
+                    )}
+                  </div>
+                  {task.remarks && (
+                    <div className="mt-1">
+                      <p
+                        className={`text-xs text-ink-soft leading-relaxed [overflow-wrap:anywhere] ${
+                          isRemarkExpanded ? 'whitespace-pre-line' : 'line-clamp-2'
+                        }`}
+                      >
+                        {task.remarks}
+                      </p>
+                      {hasLongRemark && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleRemark();
+                          }}
+                          className="mt-0.5 text-[11px] font-semibold text-violet hover:underline"
+                          aria-expanded={isRemarkExpanded}
+                        >
+                          {isRemarkExpanded ? 'Show less' : 'Show more'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {progressNotes.length > 0 && (
+                    <div className="mt-1.5">
+                      <ul className="flex flex-col gap-0.5" aria-label="Progress notes">
+                        {visibleProgressNotes.map((note) => (
+                          <li
+                            key={`${note.date}-${note.at}`}
+                            className="text-xs text-ink-soft leading-relaxed [overflow-wrap:anywhere]"
+                          >
+                            <span className="mr-1.5 font-mono text-[10.5px] font-semibold text-amber-dark">
+                              {note.date}
+                            </span>
+                            {note.text}
+                          </li>
+                        ))}
+                      </ul>
+                      {progressNotes.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleRemark();
+                          }}
+                          className="mt-0.5 text-[11px] font-semibold text-violet hover:underline"
+                          aria-expanded={isRemarkExpanded}
+                        >
+                          {isRemarkExpanded ? 'Show latest only' : `Show all ${progressNotes.length} notes`}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {(showCategoryPill || showHighPriority || dueStatus || hasOfficer || taskTags.length > 0 || showWorkAge || showWorkoutAge || isSkillTask || hasReminder) && (
+                    <div className="mt-2 flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                      {showCategoryPill && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${categoryMeta.badge}`}
+                        >
+                          <span>{categoryMeta.icon}</span>
+                          <span>{categoryMeta.label}</span>
+                        </span>
+                      )}
+                      {showHighPriority && (
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full border border-coral/25 bg-coral-soft px-2 py-0.5 text-[10.5px] font-mono font-bold text-coral"
+                          title="High priority task"
+                        >
+                          ▲ High
+                        </span>
+                      )}
+                      {dueStatus && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-mono font-semibold ${
+                            dueStatus.state === 'overdue'
+                              ? 'bg-coral-soft text-coral border-coral/30'
+                              : dueStatus.state === 'today'
+                                ? 'bg-amber-soft text-amber-dark border-amber/35'
+                                : dueStatus.state === 'soon'
+                                  ? 'bg-violet-soft/75 text-violet border-violet/25'
+                                  : 'bg-mist text-ink-soft border-line'
+                          }`}
+                          title={`Due date: ${task.dueDate}`}
+                        >
+                          <span>⏳</span>
+                          <span>{dueStatus.label}</span>
+                        </span>
+                      )}
+                      {hasOfficer && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            if (!onOfficerClick || task.officerId == null) return;
+                            e.stopPropagation();
+                            onOfficerClick(task.officerId);
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-full border border-officer/30 bg-officer-soft px-2.5 py-0.5 text-[10.5px] font-semibold text-officer-dark ${
+                            onOfficerClick && task.officerId != null ? 'hover:bg-officer hover:text-white transition cursor-pointer' : 'cursor-default'
+                          }`}
+                          title={task.officerFileNo ? `Officer File No: ${task.officerFileNo}` : 'Linked PA-II Officer'}
+                        >
+                          <span>👤</span>
+                          <span className="max-w-[160px] truncate">{task.officerName}</span>
+                        </button>
+                      )}
+                      {taskTags.map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={(e) => {
+                            if (!onTagClick) return;
+                            e.stopPropagation();
+                            onTagClick(tag);
+                          }}
+                          className={`inline-flex items-center rounded-full border border-line bg-mist/80 px-2 py-0.5 text-[10.5px] font-mono font-semibold text-ink-soft ${
+                            onTagClick ? 'hover:border-amber hover:bg-amber-soft hover:text-amber-dark transition cursor-pointer' : 'cursor-default'
+                          }`}
+                        >
+                          #{tag}
+                        </button>
+                      ))}
+                      {isSkillTask && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-[11px] font-mono font-semibold text-purple-700">
+                          <span>🎯</span>
+                          <span>
+                            {skillLoggedHours}h
+                            {skillTargetHours > 0
+                              ? ` / ${skillTargetHours}h (${Math.min(100, Math.round((skillLoggedHours / skillTargetHours) * 100))}%)`
+                              : ' logged'}
+                          </span>
+                        </span>
+                      )}
+                      {showWorkoutAge && daysSinceExercise !== 0 && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-mono font-semibold ${
+                            daysSinceExercise === null
+                              ? 'bg-mist text-ink-soft border-line'
+                              : daysSinceExercise <= 3
+                                ? 'bg-teal-soft/60 text-teal-dark border-teal/25'
+                                : daysSinceExercise <= 6
+                                  ? 'bg-amber-soft/80 text-amber-dark border-amber/30'
+                                  : 'bg-coral-soft text-coral border-coral/25'
+                          }`}
+                          title="Calendar days since this exercise was last logged"
+                        >
+                          {daysSinceExercise === null
+                            ? 'Not logged yet'
+                            : `Last done ${daysSinceExercise}d ago`}
+                        </span>
+                      )}
+                      {showWorkAge && daysSinceAction !== null && (
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-mono font-semibold ${workAgeBadgeClass}`}
+                          title="Calendar days since the last action on this work task"
+                        >
+                          <span>
+                            {daysSinceAction === 0
+                              ? 'Action today'
+                              : `${daysSinceAction}d since action`}
+                          </span>
+                          {onTouchTask && daysSinceAction > 0 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onTouchTask(task.id);
+                              }}
+                              className="rounded-full bg-paper/80 px-1.5 py-0.25 text-[10px] font-sans font-bold text-ink hover:bg-paper transition active:scale-95"
+                              title="Record action taken today"
+                              aria-label={`Mark action taken today for ${task.content}`}
+                            >
+                              ↻ Today
+                            </button>
+                          )}
+                        </span>
+                      )}
+                      {showWorkAge && onAddWorkNote && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openNoteEditor(task.id);
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition active:scale-95 ${
+                            noteTaskId === task.id
+                              ? 'bg-amber text-white border-amber'
+                              : 'bg-amber-soft/75 text-amber-dark border-amber/30 hover:bg-amber hover:text-white'
+                          }`}
+                          title="Add a dated progress note (included in APAR Report)"
+                          aria-expanded={noteTaskId === task.id}
+                        >
+                          <span>+ Note</span>
+                        </button>
+                      )}
+                      {showWorkAge && onAssignOfficer && officers.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOfficerPickerTaskId((curr) => (curr === task.id ? null : task.id));
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition active:scale-95 ${
+                            officerPickerTaskId === task.id
+                              ? 'bg-officer text-white border-officer'
+                              : 'bg-officer-soft/80 text-officer-dark border-officer/30 hover:bg-officer hover:text-white'
+                          }`}
+                          title={hasOfficer ? 'Change linked PA-II officer' : 'Tag this work task to a PA-II officer'}
+                          aria-expanded={officerPickerTaskId === task.id}
+                        >
+                          <span>{hasOfficer ? '↻ Officer' : '+ Officer'}</span>
+                        </button>
+                      )}
+                      {hasReminder && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenReminder?.(task);
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-mono font-semibold transition active:scale-95 ${
+                            reminderIsDue
+                              ? 'bg-coral-soft text-coral border-coral/30 hover:bg-coral hover:text-white'
+                              : 'bg-violet-soft/70 text-violet border-violet/20 hover:bg-violet hover:text-white'
+                          }`}
+                          title="Edit task reminder"
+                        >
+                          <span>🔔</span>
+                          <span>
+                            {reminderIsDue ? 'Due · ' : ''}
+                            {formatReminderLabel(task.reminderAt, now || new Date())}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {isCompleted && task.workoutMetrics && (
+                    <div className="mt-2 text-xs font-mono bg-teal-soft/30 border border-teal/20 rounded-xl p-2 text-teal-dark animate-fade-in">
+                      <span className="font-bold">Logged:</span> {task.workoutMetrics.date} |{' '}
+                      {task.workoutMetrics.setsData?.map((s, i) => `Set ${i + 1}: ${s.weight ? `${s.weight}kg × ` : ''}${s.reps}r`).join(' | ')}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between sm:justify-end gap-2 flex-wrap w-full pt-2 border-t border-line/50">
+                {task.column === 'workout' && (onOpenHistory || onOpenAnalysis) && (
+                  <div className="flex items-center gap-1.5 flex-none">
+                    {onOpenHistory && (
+                      <button
+                        onClick={() => onOpenHistory(task.content)}
+                        className="h-9 sm:h-7 px-2.5 rounded-full bg-violet-soft text-violet font-semibold text-[11px] hover:bg-violet hover:text-white transition-all active:scale-95 whitespace-nowrap inline-flex items-center gap-1"
+                        title="View Exercise History"
+                      >
+                        <BarChart3 className="w-3 h-3" strokeWidth={2.1} />
+                        <span>History</span>
+                      </button>
+                    )}
+                    {onOpenAnalysis && (
+                      <button
+                        onClick={() => onOpenAnalysis(task)}
+                        className="h-9 sm:h-7 px-2.5 rounded-full bg-teal-soft text-teal-dark font-semibold text-[11px] hover:bg-teal hover:text-white transition-all active:scale-95 whitespace-nowrap inline-flex items-center"
+                        title="View workout analysis"
+                      >
+                        Analysis
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {task.column === 'habit' && !isCompleted && (onStartFocus || onOpenHabitLog || onOpenHabitHistory) && (
+                  <div className="flex items-center gap-1.5 flex-none">
+                    {onStartFocus && (
+                      <button
+                        type="button"
+                        onClick={() => onStartFocus(task)}
+                        className={`h-9 sm:h-7 px-2.5 rounded-full font-semibold text-[11px] transition-all active:scale-95 whitespace-nowrap inline-flex items-center gap-1 ${
+                          activeFocusTaskId === task.id
+                            ? 'bg-purple-600 text-white shadow-2xs'
+                            : 'bg-purple-100 text-purple-700 hover:bg-purple-600 hover:text-white'
+                        }`}
+                        title="Start Pomodoro / Stopwatch Focus Timer"
+                      >
+                        {activeFocusTaskId === task.id ? (
+                          <Timer className="w-3 h-3" strokeWidth={2.2} />
+                        ) : (
+                          <Play className="w-3 h-3 fill-current" strokeWidth={2} />
+                        )}
+                        <span>{activeFocusTaskId === task.id ? 'Focusing' : 'Focus'}</span>
+                      </button>
+                    )}
+                    {onOpenHabitLog && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenHabitLog(task)}
+                        className="h-9 sm:h-7 px-2.5 rounded-full bg-violet-soft text-violet font-semibold text-[11px] hover:bg-violet hover:text-white transition-all active:scale-95 whitespace-nowrap inline-flex items-center"
+                        title="Log a practice session without hiding this skill"
+                      >
+                        + Log
+                      </button>
+                    )}
+                    {onOpenHabitHistory && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenHabitHistory(task)}
+                        className="h-9 sm:h-7 px-2.5 rounded-full bg-mist text-ink-soft hover:text-ink hover:bg-line/60 font-semibold text-[11px] transition-all active:scale-95 whitespace-nowrap inline-flex items-center gap-1"
+                        title="View, edit, or backfill skill sessions"
+                      >
+                        <BarChart3 className="w-3 h-3" strokeWidth={2.1} />
+                        <span>History</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-1.5 flex-wrap sm:flex-nowrap ml-auto sm:ml-0 max-w-full">
+                  {!isCompleted && onOpenReminder && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenReminder(task)}
+                      className={`h-9 sm:h-7 w-9 sm:w-auto sm:px-2.5 rounded-lg font-semibold text-xs transition-all active:scale-95 inline-flex items-center justify-center ${
+                        task.reminderAt
+                          ? 'bg-violet-soft text-violet hover:bg-violet hover:text-white'
+                          : 'bg-mist text-ink-soft hover:text-ink hover:bg-line/60'
+                      }`}
+                      title={task.reminderAt ? 'Edit reminder' : 'Set reminder'}
+                      aria-label={task.reminderAt ? `Edit reminder for ${task.content}` : `Set reminder for ${task.content}`}
+                    >
+                      <Bell className="w-3.5 h-3.5" strokeWidth={2.1} />
+                    </button>
+                  )}
+                  {!isCompleted && index > 0 && onMoveToTop && (
+                    <button
+                      onClick={() => onMoveToTop(task.id)}
+                      className="h-9 sm:h-7 px-2 sm:px-2.5 rounded-lg bg-mist text-ink-soft hover:text-ink hover:bg-line/60 font-semibold text-[11.5px] transition-all active:scale-95 whitespace-nowrap inline-flex items-center justify-center"
+                      title="Move to top"
+                      aria-label={`Move ${task.content} to top`}
+                    >
+                      <span className="sm:hidden">⤒</span>
+                      <span className="hidden sm:inline">⤒ Top</span>
+                    </button>
+                  )}
+                  {!isCompleted && isRecurring && onSkip && (
+                    <button
+                      onClick={() => onSkip(task.id)}
+                      className="h-9 sm:h-7 px-2.5 rounded-lg bg-mist text-ink-soft hover:text-ink hover:bg-line/60 font-semibold text-[11.5px] transition-all active:scale-95 whitespace-nowrap inline-flex items-center justify-center"
+                      title="Skip this occurrence"
+                    >
+                      Skip
+                    </button>
+                  )}
+                  {!isCompleted && !isRecurring && onDeferToTomorrow && (
+                    <button
+                      type="button"
+                      onClick={() => onDeferToTomorrow(task)}
+                      className="h-9 sm:h-7 px-2 sm:px-2.5 rounded-lg bg-mist text-ink-soft hover:text-ink hover:bg-line/60 font-semibold text-[11.5px] transition-all active:scale-95 whitespace-nowrap inline-flex items-center justify-center"
+                      title="Defer to tomorrow"
+                      aria-label={`Defer ${task.content} to tomorrow`}
+                    >
+                      <span className="sm:hidden">↪ Tmrw</span>
+                      <span className="hidden sm:inline">↪ Tomorrow</span>
+                    </button>
+                  )}
+                  {!isCompleted && task.column === 'work' && onMoveToToday && (
+                    <button
+                      type="button"
+                      onClick={() => onMoveToToday(task)}
+                      className="h-9 sm:h-7 px-2 sm:px-2.5 rounded-lg bg-violet-soft/75 text-violet hover:bg-violet hover:text-white font-semibold text-[11.5px] transition-all active:scale-95 whitespace-nowrap inline-flex items-center justify-center"
+                      title="Move to Today"
+                      aria-label={`Move ${task.content} to Today`}
+                    >
+                      → Today
+                    </button>
+                  )}
+                  {canAddInlineSubtask && subtasks.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSubtaskTaskId((curr) => (curr === task.id ? null : task.id))
+                      }
+                      className={`h-9 sm:h-7 px-2 rounded-lg font-semibold text-[11.5px] transition-all active:scale-95 whitespace-nowrap inline-flex items-center justify-center ${
+                        subtaskTaskId === task.id
+                          ? 'bg-violet text-white'
+                          : 'bg-mist text-ink-soft hover:text-ink hover:bg-line/60'
+                      }`}
+                      title="Add a subtask inline"
+                      aria-label={`Add subtask to ${task.content}`}
+                      aria-expanded={subtaskTaskId === task.id}
+                    >
+                      + Step
+                    </button>
+                  )}
+                  <button
+                    onClick={() => onEdit(task)}
+                    className="h-9 sm:h-7 px-2.5 rounded-lg bg-mist text-ink-soft hover:text-ink hover:bg-line/60 font-semibold text-[11.5px] transition-all active:scale-95 whitespace-nowrap inline-flex items-center justify-center"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    onClick={() => onDelete(task)}
+                    className="h-9 sm:h-7 w-9 sm:w-auto sm:px-2.5 rounded-lg bg-coral-soft text-coral hover:bg-coral hover:text-white font-semibold text-xs transition-all active:scale-95 inline-flex items-center justify-center"
+                    aria-label={`Delete ${task.content}`}
+                  >
+                    <X className="w-3.5 h-3.5" strokeWidth={2.3} />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {officerPickerTaskId === task.id && showWorkAge && onAssignOfficer && officers.length > 0 && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="mt-3 pt-3 border-t border-line/60 flex flex-col sm:flex-row sm:items-center gap-2 animate-fade-in"
+              >
+                <span className="text-[11px] font-semibold text-officer-dark flex-none">
+                  👤 Tag Officer:
+                </span>
+                <OfficerSearchSelect
+                  officers={officers}
+                  value={task.officerId != null ? String(task.officerId) : ''}
+                  disabled={savingOfficerTaskId === task.id}
+                  onChange={(nextId) => handleAssignOfficerInline(task, nextId)}
+                  placeholder="Search & select officer…"
+                  autoOpen
+                  ariaLabel={`Select PA-II officer for ${task.content}`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setOfficerPickerTaskId(null)}
+                  className="h-8 px-3 rounded-xl bg-mist text-ink-soft hover:text-ink text-xs font-semibold transition flex-none self-end sm:self-auto"
+                >
+                  Close
+                </button>
+              </div>
+            )}
+
+            {noteTaskId === task.id && showWorkAge && onAddWorkNote && (
+              <form
+                onSubmit={(e) => handleSaveNote(e, task)}
+                onClick={(e) => e.stopPropagation()}
+                className="mt-3 pt-3 border-t border-line/60 flex flex-col gap-2 animate-fade-in"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <span className="hidden sm:inline-flex flex-none rounded-lg bg-amber-soft/70 border border-amber/25 px-2 py-1.5 font-mono text-[11px] font-semibold text-amber-dark">
+                    {formatLocalDate(now || new Date())}
+                  </span>
+                  <input
+                    type="text"
+                    value={noteDraft}
+                    onChange={(e) => {
+                      setNoteDraft(e.target.value);
+                      if (noteError) setNoteError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setNoteTaskId(null);
+                      }
+                    }}
+                    placeholder="Log a dated progress note (auto-added to APAR Report)..."
+                    aria-label={`Add dated progress note for ${task.content}`}
+                    autoFocus
+                    className="min-w-0 flex-1 rounded-xl border border-amber/40 bg-mist/40 px-3 py-2 text-base sm:text-xs text-ink placeholder:text-ink-faint outline-none focus:border-amber focus:bg-paper transition"
+                  />
+                  <div className="flex items-center gap-1.5 justify-end flex-none">
+                    <button
+                      type="button"
+                      onClick={() => setNoteTaskId(null)}
+                      className="h-8 px-3 rounded-xl bg-mist text-ink-soft hover:text-ink text-xs font-semibold transition active:scale-95"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingNote || !noteDraft.trim()}
+                      className="h-8 px-3.5 rounded-xl bg-amber text-white hover:brightness-105 text-xs font-semibold transition active:scale-95 disabled:opacity-50"
+                    >
+                      {savingNote ? 'Saving...' : 'Save Note'}
+                    </button>
+                  </div>
+                </div>
+                {noteError && (
+                  <p className="text-[11px] font-medium text-coral">{noteError}</p>
+                )}
+              </form>
+            )}
+
+            {((isExpanded && subtasks.length > 0) || showInlineSubtaskComposer) && (
+              <div className="subtask-drawer-enter mt-3 pl-5 sm:pl-8 border-t border-line/50 pt-2.5 flex flex-col gap-2">
+                {subtasks.map(sub => {
+                  const trimmedQ = searchQuery.trim().toLowerCase();
+                  const isSubMatch = Boolean(trimmedQ && String(sub.content || '').toLowerCase().includes(trimmedQ));
+                  return (
+                  <div
+                    key={sub.id}
+                    className={`flex items-center justify-between gap-2 text-xs transition-opacity ${
+                      isSubMatch ? 'rounded-lg bg-violet-soft/45 px-2 py-1 -mx-2' : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <span className={sub.column === 'completed' ? 'line-through text-ink-faint' : 'text-ink font-medium'}>
+                        {sub.content}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {onReorderSubtasks && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onReorderSubtasks(task.id, sub.id, 'up')}
+                            className="px-2 py-1 rounded-lg bg-mist text-ink-soft hover:bg-line/60 hover:text-ink font-semibold text-[10px] transition active:scale-95"
+                            title="Move subtask up"
+                            aria-label={`Move ${sub.content} up`}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onReorderSubtasks(task.id, sub.id, 'down')}
+                            className="px-2 py-1 rounded-lg bg-mist text-ink-soft hover:bg-line/60 hover:text-ink font-semibold text-[10px] transition active:scale-95"
+                            title="Move subtask down"
+                            aria-label={`Move ${sub.content} down`}
+                          >
+                            ↓
+                          </button>
+                        </>
+                      )}
+
+                      <button
+                        onClick={() => onComplete(sub.id)}
+                        className={`check-btn text-xs font-semibold px-3.5 py-1.5 rounded-xl border transition active:scale-95 ${
+                          sub.column === 'completed'
+                            ? 'bg-mist text-ink-soft border-line hover:bg-line/60'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-600 hover:text-white'
+                        }`}
+                      >
+                        {sub.column === 'completed' ? 'Undo' : 'Mark Complete'}
+                      </button>
+                    </div>
+                  </div>
+                  );
+                })}
+
+                {showInlineSubtaskComposer && (
+                  <form
+                    onSubmit={(e) => handleSaveInlineSubtask(e, task, subtasks)}
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex items-center gap-2 pt-1"
+                  >
+                    <span className="text-xs text-ink-faint select-none">↳</span>
+                    <input
+                      type="text"
+                      value={subtaskDrafts[task.id] || ''}
+                      onChange={(e) =>
+                        setSubtaskDrafts((prev) => ({ ...prev, [task.id]: e.target.value }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.stopPropagation();
+                          setSubtaskTaskId(null);
+                        }
+                      }}
+                      placeholder="Add a subtask…"
+                      aria-label={`New subtask for ${task.content}`}
+                      autoFocus={subtaskTaskId === task.id && subtasks.length === 0}
+                      className="min-w-0 flex-1 rounded-xl border border-line bg-mist/40 px-3 py-1.5 text-base sm:text-xs text-ink placeholder:text-ink-faint outline-none focus:border-violet focus:bg-paper transition"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingSubtaskParentId === task.id || !(subtaskDrafts[task.id] || '').trim()}
+                      className="flex-none rounded-xl bg-violet-soft px-3 py-1.5 text-xs font-semibold text-violet hover:bg-violet hover:text-white transition active:scale-95 disabled:opacity-45"
+                    >
+                      {savingSubtaskParentId === task.id ? 'Adding…' : 'Add'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

@@ -1,0 +1,8 @@
+{
+  "projects": {
+    "default": "smart-reminder-85c20",
+    "staging": "smart-reminder-85c20"
+  },
+  "targets": {},
+  "etags": {}
+}

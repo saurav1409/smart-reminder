@@ -1,0 +1,1005 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model (Unified: Dayboard + PA-II Order Studio)
+    // ===============================================================
+    //
+    // Firebase Project: smart-reminder-85c20
+    //
+    // Authentication:
+    //   Firebase Auth supporting Google Sign-In, Email & Password, and
+    //   Anonymous Auth (Dayboard guest sessions). Any authenticated user has
+    //   `request.auth != null` and strictly owns records matching their
+    //   `request.auth.uid` (either via `userId` field on Dayboard top-level
+    //   collections or via path scoping under `users/{uid}/...` for PA-II).
+    //   No public access, no cross-user access, deny-by-default on all
+    //   unmatched paths (including the root `users/{uid}` document itself).
+    //
+    // ---------------------------------------------------------------
+    // PART A: Dayboard (`smart-reminder`) Top-Level Collections
+    // ---------------------------------------------------------------
+    //
+    // Collection: tasks
+    // Document ID: auto-generated
+    // Queries: where('userId', '==', user.uid)
+    // Fields:
+    //   - userId: string (required, immutable, == request.auth.uid)
+    //   - content: string (required, 1..500 chars) - task or subtask title
+    //   - column: string (required, enum: 'today' | 'work' | 'workout' | 'habit' | 'completed' | 'weekend')
+    //   - previousColumn: string | null (optional, enum + '')
+    //   - frequency: string | null (optional, enum: 'One Time' | 'Daily' | 'Weekly' | 'Day of Week' | 'Day of Month' | 'In X Days' | '')
+    //   - taskType: string | null (optional, enum: 'routine' | 'task' | '')
+    //   - routineLists: list | null (optional, <= 30 items)
+    //   - routineIndex: number | null | '' (optional, 0..1000)
+    //   - routineNextIndex: number | null | '' (optional, 0..1000)
+    //   - priority: string | null (optional, enum: 'Low' | 'Normal' | 'High' | '')
+    //   - remarks: string | null (optional, <= 2000 chars)
+    //   - workoutType: string | null (optional, enum: 'bodyweight' | 'weighted' | '')
+    //   - recurrenceData: string | number | list | null (optional, bounded)
+    //   - startDate: string | null (optional, YYYY-MM-DD or '')
+    //   - targetHours: number | null | '' (optional, 0..100000)
+    //   - targetDate: string | null (optional, YYYY-MM-DD or '')
+    //   - completedDate: string | null (optional, YYYY-MM-DD or '')
+    //   - isMain: bool | null | '' (optional)
+    //   - isDeleted: bool | null | '' (optional)
+    //   - parentId: string | null (optional, <= 128 chars)
+    //   - exerciseId: string | null (optional, <= 128 chars)
+    //   - order: number | null | '' (optional, >= 0)
+    //   - createdAt: number | timestamp | null | '' (optional, immutable on update)
+    //   - skippedDates: list | null (optional, <= 5000 items)
+    //   - completedDates: list | null (optional, <= 5000 items, YYYY-MM-DD strings, mutable on update)
+    //   - workoutMetrics: map | null (optional, keys: date, setsData <= 50)
+    //   - workoutLogs: list | null (optional, <= 2000 items)
+    //   - habitLogs: list | null (optional, <= 5000 items)
+    //   - lastActionAt: number | timestamp | null | '' (optional, mutable on update)
+    //   - reminderAt: string | null (optional, YYYY-MM-DDTHH:MM or '', mutable on update)
+    //   - dueDate: string | null (optional, YYYY-MM-DD or '', mutable on update)
+    //   - tags: list | null (optional, <= 20 items, mutable on update)
+    //   - officerId: int | '' | null (optional, >= 0, mutable on update)
+    //   - officerName: string | null (optional, <= 300 chars, mutable on update)
+    //   - officerFileNo: string | null (optional, <= 200 chars, mutable on update)
+    //   - progressNotes: list | null (optional, <= 1000 items of {date, text, at}, mutable on update)
+    //
+    // Collection: exercises
+    // Document ID: auto-generated
+    // Queries: where('userId', '==', user.uid)
+    // Fields:
+    //   - userId: string (required, immutable, == request.auth.uid)
+    //   - name: string (required, 1..200 chars)
+    //   - type: string | null (optional, enum: 'bodyweight' | 'weighted' | '')
+    //   - targetMuscle: string | null (optional, <= 200 chars)
+    //   - frequency: string | null (optional, valid frequency enum)
+    //   - recurrenceData: string | number | list | null (optional, bounded)
+    //   - startDate: string | null (optional, YYYY-MM-DD or '')
+    //   - createdAt: number | timestamp | null | '' (optional, immutable on update)
+    //
+    // Collection: medicines
+    // Document ID: auto-generated
+    // Queries: where('userId', '==', user.uid)
+    // Fields:
+    //   - userId: string (required, immutable, == request.auth.uid)
+    //   - name: string (required, 1..200 chars)
+    //   - dosage: string | null (optional, <= 200 chars)
+    //   - notes: string | null (optional, <= 1000 chars)
+    //   - times: list (required, 1..24 items)
+    //   - frequency: string (required, valid frequency enum)
+    //   - recurrenceData: string | number | list | null (optional, bounded)
+    //   - startDate: string | null (optional, YYYY-MM-DD or '')
+    //   - endDate: string | null (optional, YYYY-MM-DD or '')
+    //   - isActive: bool | null | '' (optional)
+    //   - createdAt: number | timestamp | null | '' (optional, immutable on update)
+    //   - stockCount: number | null | '' (optional, 0..100000, mutable on update)
+    //   - lowStockThreshold: number | null | '' (optional, 0..100000, mutable on update)
+    //
+    // Collection: medicine_logs
+    // Document ID: `${medicineId}_${date}_${hhmm}` (or auto-ID on legacy Excel import)
+    // Queries: where('userId', '==', user.uid)
+    // Fields:
+    //   - userId: string (required, immutable, == request.auth.uid)
+    //   - medicineId: string (required, immutable on update, <= 128 chars)
+    //   - medicineName: string (required, 1..200 chars)
+    //   - dosage: string | null (optional, <= 200 chars)
+    //   - date: string (required, immutable on update, YYYY-MM-DD)
+    //   - scheduledTime: string (required, immutable on update, HH:MM)
+    //   - status: string (required, enum: 'taken' | 'skipped')
+    //   - loggedAt: number | timestamp | null | '' (optional)
+    //
+    // Collection: templates
+    // Document ID: auto-generated
+    // Queries: where('userId', '==', user.uid)
+    // Fields:
+    //   - userId: string (required, immutable, == request.auth.uid)
+    //   - templateName: string (required, 1..200 chars)
+    //   - subTasks: list (required, 1..100 items)
+    //   - createdAt: number | timestamp | null | '' (optional, immutable on update)
+    //   - category: string | null (optional, enum: 'today' | 'work' | 'workout' | 'habit' | '', mutable on update)
+    //   - priority: string | null (optional, enum: 'Low' | 'Normal' | 'High' | '', mutable on update)
+    //   - frequency: string | null (optional, valid frequency enum, mutable on update)
+    //   - remarks: string | null (optional, <= 2000 chars, mutable on update)
+    //
+    // Collection: links_and_lists
+    // Document ID: auto-generated
+    // Queries: where('userId', '==', user.uid)
+    // Fields:
+    //   - userId: string (required, immutable, == request.auth.uid)
+    //   - title: string (required, 1..300 chars)
+    //   - url: string | null (optional, <= 2048 chars, blocks javascript:/data:/vbscript:)
+    //   - type: string (required, enum: 'Shopping List' | 'Website Link')
+    //   - createdAt: number | timestamp | null | '' (optional, immutable on update)
+    //   - isChecked: bool | null | '' (optional, mutable on update)
+    //
+    // Collection: watchlist
+    // Document ID: auto-generated
+    // Queries: where('userId', '==', user.uid)
+    // Fields:
+    //   - userId: string (required, immutable, == request.auth.uid, 1..128 chars)
+    //   - title: string (required, 1..300 chars)
+    //   - mediaType: string (required, enum: 'Movie' | 'Show')
+    //   - status: string (required, enum: 'To Watch' | 'Watching' | 'Watched')
+    //   - platform: string | null (optional, <= 100 chars)
+    //   - progress: string | null (optional, <= 100 chars)
+    //   - notes: string | null (optional, <= 1000 chars)
+    //   - url: string | null (optional, <= 2048 chars, blocks javascript:/data:/vbscript:)
+    //   - rating: number | null | '' (optional, 0..5)
+    //   - imdbId: string | null (optional, <= 32 chars, mutable on update)
+    //   - imdbRating: number | null | '' (optional, 0..10, mutable on update)
+    //   - releaseYear: string | null (optional, <= 30 chars, mutable on update)
+    //   - genre: string | null (optional, <= 200 chars, mutable on update)
+    //   - plot: string | null (optional, <= 2000 chars, mutable on update)
+    //   - posterUrl: string | null (optional, <= 2048 chars, blocks javascript:/data:/vbscript:, mutable on update)
+    //   - createdAt: number | timestamp | null | '' (optional, immutable on update)
+    //   - watchedAt: number | timestamp | null | '' (optional, mutable on update)
+    //   - season: number | null (optional, 0..100, last season watched, shows only)
+    //   - episode: number | null (optional, 0..1000, last episode watched in that season)
+    //   - archived: bool (optional, true = moved to History by "Clear watched")
+    //   - archivedAt: number | timestamp | null | '' (optional)
+    //   - userRating: number | null | '' (optional, 0..10, your rating out of 10 = stars × 2)
+    //   - knownSeasons: number | null (optional, 0..100, seasons already out at last OMDb check)
+    //   - upcomingSeason: number | null (optional, 0..100, announced season not yet aired)
+    //   - upcomingSeasonDate: string | null (optional, <= 30 chars, YYYY-MM-DD)
+    //   - newSeasonAt: number | timestamp | null (optional, when a new season went live)
+    //   - seasonCheckedAt: number | timestamp | null (optional, last OMDb season check)
+    //   - releaseDate: string | null (optional, <= 30 chars, YYYY-MM-DD or 'TBA', from OMDb Released)
+    //   - nextEpisodeDate / nextEpisodeSeason / nextEpisodeNumber: next scheduled episode (TMDB), or null
+    //   - seasonEpisodes: list | null | '' (optional, <= 100 items, per-season episode counts for shows)
+    //
+    // Collection: user_rewards
+    // Document ID: {uid} (must equal request.auth.uid)
+    // Access: owner read, create, update; delete denied
+    // Fields:
+    //   - userId: string (required, immutable, == uid)
+    //   - xp: number (required, >= 0, non-decreasing on update)
+    //   - level: number (required, >= 1, non-decreasing on update)
+    //   - totalXp: number (optional, >= 0, non-decreasing on update)
+    //   - dailyXp: number (optional, >= 0)
+    //   - dailyXpDate: string | null (optional, YYYY-MM-DD or '')
+    //   - currentStreak: number (required, >= 0)
+    //   - longestStreak: number (required, >= 0, non-decreasing on update)
+    //   - lastActivityDate: string | null (optional, YYYY-MM-DD or '')
+    //   - achievements: list (optional, <= 100 items)
+    //   - dailyChallenges: map | null (optional, keys: date, completedCount, target, claimed)
+    //   - updatedAt: timestamp (required == request.time on create/update)
+    //   - streakFreezes: number | null | '' (optional, 0..10, mutable on update)
+    //   - lastFreezeEarnedStreak: number | null | '' (optional, 0..100000, mutable on update)
+    //   - lastFreezeUsedDate: string | null (optional, YYYY-MM-DD or '', mutable on update)
+    //   - awardedTaskIds: list | null (optional, <= 500 items, mutable on update)
+    //   - awardedTaskIdsDate: string | null (optional, YYYY-MM-DD or '', mutable on update)
+    //
+    // Collection: reward_events
+    // Document ID: auto-generated
+    // Access: owner read and create; update and delete denied (immutable audit log)
+    // Fields:
+    //   - userId: string (required, == request.auth.uid)
+    //   - type: string (required, enum: 'task_complete' | 'workout_logged' | 'focus_hours' | 'daily_challenge_bonus')
+    //   - xp: number (required, > 0 && <= 10000)
+    //   - sourceTaskId: string | null (optional, <= 128 chars)
+    //   - date: string (required, YYYY-MM-DD)
+    //   - createdAt: timestamp (required, == request.time)
+    //
+    // ---------------------------------------------------------------
+    // PART B: PA-II Order & Noting Studio (`users/{uid}/...`)
+    // ---------------------------------------------------------------
+    //
+    // Collection 1: users/{uid}/meta/settings (singleton document)
+    //   Document ID: "settings"
+    //   Fields:
+    //     - Up to 50 office configuration keys (strings <= 5000 chars)
+    //     - updated_at: string (optional, <= 100 chars)
+    //     - seeded: bool (optional)
+    //     - Reserved security keys (role, roles, isAdmin, admin, permissions, uid) forbidden.
+    //
+    // Collection 2: users/{uid}/officers/{officerId}
+    //   Document ID: String(id) (numeric string, 1-20 digits)
+    //   Fields (strict 49-field allowlist):
+    //     - id: int (required, >= 0, matches officerId, immutable)
+    //     - name: string (required, 1..300 chars)
+    //     - Profile strings, preference strings, remarks (<= 5000 chars),
+    //       basic_pay (0..100000000), 21 File Cover tracker strings,
+    //       case_data (map <= 50 keys), is_demo (0 | 1),
+    //       generated_doc_count (0..1000000), created_at (immutable), updated_at.
+    //
+    // Collection 3: users/{uid}/officers/{officerId}/generated_docs/{docId}
+    //   Document ID: string (numeric or auto-generated ID)
+    //   Parent guard: requires parent officer document to exist via existsAfter().
+    //   Fields (strict allowlist):
+    //     - id: int (required, >= 0, immutable)
+    //     - officer_id: int (required, >= 0, matches parent officerId, immutable)
+    //     - doc_type: string (required, 1..100 chars)
+    //     - doc_title: string (required, 1..300 chars)
+    //     - doc_date: string (required, <= 100 chars)
+    //     - created_at: string (required, 1..100 chars, immutable)
+    //     - action: string (optional, 'download' or 'copy')
+    //     - form_snapshot_json: string (optional, <= 100000 chars)
+    //
+    // Collection 4: users/{uid}/stations/{stationId}
+    //   Document ID: string
+    //   Fields (strict allowlist):
+    //     - id: int (required, >= 0, immutable)
+    //     - station_key: string (required, 1..200 chars)
+    //     - mission_short: string (required, <= 100 chars)
+    //     - mission_full: string (required, <= 300 chars)
+    //     - territorial_division, territorial_division_short,
+    //       territorial_officer_copy, sector_city (optional strings)
+    //
+    // Collection 5: users/{uid}/vendors/{vendorId}
+    //   Document ID: string
+    //   Fields (strict allowlist):
+    //     - id: int (required, >= 0, immutable)
+    //     - name: string (required, 1..300 chars)
+    //     - address, email, contact_no (optional bounded strings)
+    //     - sort_order: number (required, -10000..100000)
+    //     - active: int (required, 0 or 1)
+    //
+    // Collection 6: users/{uid}/entry_logs/{logId}
+    //   Document ID: String(id) (numeric string, 1-20 digits)
+    //   Immutability: Append-only audit log (update denied; create and delete owner-only)
+    //   Fields (strict allowlist):
+    //     - id: int (required, >= 0, matches logId)
+    //     - timestamp: string (required, 1..100 chars)
+    //     - category: string (required, enum: officer | document | tracker | station | vendor | settings | import)
+    //     - action: string (required, 1..150 chars)
+    //     - entity_name: string (required, <= 300 chars)
+    //     - officer_id: int (optional, >= 0)
+    //     - doc_type: string (optional, <= 100 chars)
+    //     - summary: string (required, <= 2000 chars)
+    //     - data_json: string (required, <= 100000 chars)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Unified Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.userId == request.auth.uid;
+    }
+
+    function uidUnchanged() {
+      return request.resource.data.userId is string &&
+        request.resource.data.userId == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return request.resource.data.userId is string &&
+        request.resource.data.userId == resource.data.userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalNullableString(data, field, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isDateString(val) {
+      return val is string && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isOptionalDateString(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] == '' ||
+        isDateString(data[field]);
+    }
+
+    function isTimeString(val) {
+      return val is string && val.matches('^\\d{2}:\\d{2}$');
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] == '' ||
+        data[field] is bool;
+    }
+
+    function isOptionalNonNegativeNumber(data, field, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] == '' ||
+        (data[field] is number && data[field] >= 0 && data[field] <= maxVal);
+    }
+
+    function isOptionalTimestampOrMillis(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] == '' ||
+        data[field] is timestamp ||
+        (data[field] is number && data[field] >= 0);
+    }
+
+    function isValidFrequency(freq) {
+      return freq is string &&
+        freq in ['One Time', 'Daily', 'Weekly', 'Day of Week', 'Day of Month', 'In X Days', ''];
+    }
+
+    function isValidRecurrenceData(data) {
+      return !('recurrenceData' in data) ||
+        data.recurrenceData == null ||
+        (data.recurrenceData is string && data.recurrenceData.size() <= 50) ||
+        (data.recurrenceData is number && data.recurrenceData >= 0 && data.recurrenceData <= 3660) ||
+        (data.recurrenceData is list &&
+          data.recurrenceData.size() <= 7 &&
+          data.recurrenceData.hasOnly([
+            'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
+          ]));
+    }
+
+    // ===============================================================
+    // Part A Domain Validators — Dayboard (used in both create and update)
+    // ===============================================================
+
+    function isValidWorkoutMetrics(metrics) {
+      return metrics is map &&
+        metrics.keys().hasOnly(['date', 'setsData']) &&
+        isOptionalDateString(metrics, 'date') &&
+        (!('setsData' in metrics) ||
+          (metrics.setsData is list && metrics.setsData.size() <= 50));
+    }
+
+    function isValidTask(data) {
+      return hasOnlyAllowedFields([
+          'userId', 'content', 'column', 'previousColumn', 'frequency',
+          'taskType', 'routineLists', 'routineIndex', 'routineNextIndex',
+          'priority', 'remarks', 'workoutType', 'recurrenceData',
+          'startDate', 'targetHours', 'targetDate', 'completedDate',
+          'isMain', 'isDeleted', 'parentId', 'exerciseId', 'order',
+          'createdAt', 'skippedDates', 'completedDates', 'workoutMetrics',
+          'workoutLogs', 'habitLogs', 'lastActionAt', 'reminderAt',
+          'dueDate', 'tags', 'officerId', 'officerName', 'officerFileNo',
+          'progressNotes'
+        ]) &&
+        hasRequiredFields(['userId', 'content', 'column']) &&
+        validString(data.userId, 1, 128) &&
+        validString(data.content, 1, 500) &&
+        data.column is string &&
+        data.column in ['today', 'work', 'workout', 'habit', 'completed', 'weekend'] &&
+        (!('previousColumn' in data) || data.previousColumn == null ||
+          (data.previousColumn is string &&
+            data.previousColumn in ['today', 'work', 'workout', 'habit', 'completed', 'weekend', ''])) &&
+        (!('frequency' in data) || data.frequency == null || isValidFrequency(data.frequency)) &&
+        (!('taskType' in data) || data.taskType == null ||
+          (data.taskType is string && data.taskType in ['routine', 'task', ''])) &&
+        (!('routineLists' in data) || data.routineLists == null ||
+          (data.routineLists is list && data.routineLists.size() <= 30)) &&
+        isOptionalNonNegativeNumber(data, 'routineIndex', 1000) &&
+        isOptionalNonNegativeNumber(data, 'routineNextIndex', 1000) &&
+        (!('priority' in data) || data.priority == null ||
+          (data.priority is string && data.priority in ['Low', 'Normal', 'High', ''])) &&
+        isOptionalNullableString(data, 'remarks', 2000) &&
+        (!('workoutType' in data) || data.workoutType == null ||
+          (data.workoutType is string && data.workoutType in ['bodyweight', 'weighted', ''])) &&
+        isValidRecurrenceData(data) &&
+        isOptionalDateString(data, 'startDate') &&
+        isOptionalNonNegativeNumber(data, 'targetHours', 100000) &&
+        isOptionalDateString(data, 'targetDate') &&
+        isOptionalDateString(data, 'completedDate') &&
+        isOptionalBool(data, 'isMain') &&
+        isOptionalBool(data, 'isDeleted') &&
+        isOptionalNullableString(data, 'parentId', 128) &&
+        isOptionalNullableString(data, 'exerciseId', 128) &&
+        isOptionalNonNegativeNumber(data, 'order', 100000000000000) &&
+        isOptionalTimestampOrMillis(data, 'createdAt') &&
+        (!('skippedDates' in data) || data.skippedDates == null ||
+          (data.skippedDates is list && data.skippedDates.size() <= 5000)) &&
+        (!('completedDates' in data) || data.completedDates == null ||
+          (data.completedDates is list && data.completedDates.size() <= 5000)) &&
+        (!('workoutMetrics' in data) || data.workoutMetrics == null ||
+          isValidWorkoutMetrics(data.workoutMetrics)) &&
+        (!('workoutLogs' in data) || data.workoutLogs == null ||
+          (data.workoutLogs is list && data.workoutLogs.size() <= 2000)) &&
+        (!('habitLogs' in data) || data.habitLogs == null ||
+          (data.habitLogs is list && data.habitLogs.size() <= 5000)) &&
+        isOptionalTimestampOrMillis(data, 'lastActionAt') &&
+        (!('reminderAt' in data) || data.reminderAt == null || data.reminderAt == '' ||
+          (data.reminderAt is string && data.reminderAt.size() == 16 &&
+            data.reminderAt.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$'))) &&
+        isOptionalDateString(data, 'dueDate') &&
+        (!('tags' in data) || data.tags == null ||
+          (data.tags is list && data.tags.size() <= 20)) &&
+        (!('officerId' in data) || data.officerId == null || data.officerId == '' ||
+          (data.officerId is int && data.officerId >= 0)) &&
+        isOptionalNullableString(data, 'officerName', 300) &&
+        isOptionalNullableString(data, 'officerFileNo', 200) &&
+        (!('progressNotes' in data) || data.progressNotes == null ||
+          (data.progressNotes is list && data.progressNotes.size() <= 1000));
+    }
+
+    function isValidExercise(data) {
+      return hasOnlyAllowedFields([
+          'userId', 'name', 'type', 'targetMuscle', 'frequency',
+          'recurrenceData', 'startDate', 'createdAt'
+        ]) &&
+        hasRequiredFields(['userId', 'name']) &&
+        validString(data.userId, 1, 128) &&
+        validString(data.name, 1, 200) &&
+        (!('type' in data) || data.type == null ||
+          (data.type is string && data.type in ['bodyweight', 'weighted', ''])) &&
+        isOptionalNullableString(data, 'targetMuscle', 200) &&
+        (!('frequency' in data) || data.frequency == null || isValidFrequency(data.frequency)) &&
+        isValidRecurrenceData(data) &&
+        isOptionalDateString(data, 'startDate') &&
+        isOptionalTimestampOrMillis(data, 'createdAt');
+    }
+
+    function isValidMedicine(data) {
+      return hasOnlyAllowedFields([
+          'userId', 'name', 'dosage', 'notes', 'times', 'frequency',
+          'recurrenceData', 'startDate', 'endDate', 'isActive', 'createdAt',
+          'stockCount', 'lowStockThreshold'
+        ]) &&
+        hasRequiredFields(['userId', 'name', 'times', 'frequency']) &&
+        validString(data.userId, 1, 128) &&
+        validString(data.name, 1, 200) &&
+        isOptionalNullableString(data, 'dosage', 200) &&
+        isOptionalNullableString(data, 'notes', 1000) &&
+        data.times is list && data.times.size() >= 1 && data.times.size() <= 24 &&
+        isValidFrequency(data.frequency) &&
+        isValidRecurrenceData(data) &&
+        isOptionalDateString(data, 'startDate') &&
+        isOptionalDateString(data, 'endDate') &&
+        isOptionalBool(data, 'isActive') &&
+        isOptionalTimestampOrMillis(data, 'createdAt') &&
+        isOptionalNonNegativeNumber(data, 'stockCount', 100000) &&
+        isOptionalNonNegativeNumber(data, 'lowStockThreshold', 100000);
+    }
+
+    function isValidMedicineLog(data) {
+      return hasOnlyAllowedFields([
+          'userId', 'medicineId', 'medicineName', 'dosage',
+          'date', 'scheduledTime', 'status', 'loggedAt'
+        ]) &&
+        hasRequiredFields(['userId', 'medicineId', 'medicineName', 'date', 'scheduledTime', 'status']) &&
+        validString(data.userId, 1, 128) &&
+        data.medicineId is string && data.medicineId.size() <= 128 &&
+        validString(data.medicineName, 1, 200) &&
+        isOptionalNullableString(data, 'dosage', 200) &&
+        isDateString(data.date) &&
+        isTimeString(data.scheduledTime) &&
+        data.status is string && data.status in ['taken', 'skipped'] &&
+        isOptionalTimestampOrMillis(data, 'loggedAt');
+    }
+
+    function isValidTemplate(data) {
+      return hasOnlyAllowedFields([
+          'userId', 'templateName', 'subTasks', 'createdAt',
+          'category', 'priority', 'frequency', 'remarks'
+        ]) &&
+        hasRequiredFields(['userId', 'templateName', 'subTasks']) &&
+        validString(data.userId, 1, 128) &&
+        validString(data.templateName, 1, 200) &&
+        data.subTasks is list && data.subTasks.size() >= 1 && data.subTasks.size() <= 100 &&
+        isOptionalTimestampOrMillis(data, 'createdAt') &&
+        (!('category' in data) || data.category == null ||
+          (data.category is string &&
+            data.category in ['today', 'work', 'workout', 'habit', ''])) &&
+        (!('priority' in data) || data.priority == null ||
+          (data.priority is string &&
+            data.priority in ['Low', 'Normal', 'High', ''])) &&
+        (!('frequency' in data) || data.frequency == null ||
+          isValidFrequency(data.frequency)) &&
+        isOptionalNullableString(data, 'remarks', 2000);
+    }
+
+    function isSafeOptionalUrlField(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string &&
+          data[field].size() <= 2048 &&
+          !data[field].lower().matches('^\\s*(javascript|data|vbscript):.*'));
+    }
+
+    function isSafeOptionalUrl(data) {
+      return isSafeOptionalUrlField(data, 'url');
+    }
+
+    function isValidLinkOrListItem(data) {
+      return hasOnlyAllowedFields([
+          'userId', 'title', 'url', 'type', 'createdAt', 'isChecked'
+        ]) &&
+        hasRequiredFields(['userId', 'title', 'type']) &&
+        validString(data.userId, 1, 128) &&
+        validString(data.title, 1, 300) &&
+        isSafeOptionalUrl(data) &&
+        data.type is string && data.type in ['Shopping List', 'Website Link'] &&
+        isOptionalTimestampOrMillis(data, 'createdAt') &&
+        isOptionalBool(data, 'isChecked');
+    }
+
+    // Watchlist docs have many optional fields, so these checks use data.get() with
+    // small helpers to stay well under Firestore's per-request rules evaluation limit.
+    // (The older per-field `in` checks hit that limit on fully populated show docs.)
+    function wlStr(v, maxLen) {
+      return v == null || (v is string && v.size() <= maxLen);
+    }
+
+    function wlNum(v, maxVal) {
+      return v == null || v == '' || (v is number && v >= 0 && v <= maxVal);
+    }
+
+    function wlTime(v) {
+      return v == null || v == '' || v is timestamp || (v is number && v >= 0);
+    }
+
+    function wlUrl(v) {
+      return v == null ||
+        (v is string && v.size() <= 2048 && !v.lower().matches('^\\s*(javascript|data|vbscript):.*'));
+    }
+
+    function wlList(v, maxLen) {
+      return v == null || v == '' || (v is list && v.size() <= maxLen);
+    }
+
+    function isValidWatchlistItem(data) {
+      return data.keys().hasOnly([
+          'userId', 'title', 'mediaType', 'status', 'platform',
+          'progress', 'notes', 'url', 'rating',
+          'imdbId', 'imdbRating', 'releaseYear', 'genre', 'plot', 'posterUrl',
+          'createdAt', 'watchedAt', 'season', 'episode', 'archived', 'archivedAt',
+          'userRating', 'knownSeasons', 'upcomingSeason', 'upcomingSeasonDate',
+          'newSeasonAt', 'seasonCheckedAt', 'releaseDate',
+          'nextEpisodeDate', 'nextEpisodeSeason', 'nextEpisodeNumber',
+          'seasonEpisodes'
+        ]) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+        data.mediaType in ['Movie', 'Show'] &&
+        data.status in ['To Watch', 'Watching', 'Watched'] &&
+        wlStr(data.get('platform', null), 100) &&
+        wlStr(data.get('progress', null), 100) &&
+        wlStr(data.get('notes', null), 1000) &&
+        wlUrl(data.get('url', null)) &&
+        wlNum(data.get('rating', null), 5) &&
+        wlStr(data.get('imdbId', null), 32) &&
+        wlNum(data.get('imdbRating', null), 10) &&
+        wlStr(data.get('releaseYear', null), 30) &&
+        wlStr(data.get('genre', null), 200) &&
+        wlStr(data.get('plot', null), 2000) &&
+        wlUrl(data.get('posterUrl', null)) &&
+        wlTime(data.get('createdAt', null)) &&
+        wlTime(data.get('watchedAt', null)) &&
+        wlNum(data.get('season', null), 100) &&
+        wlNum(data.get('episode', null), 1000) &&
+        data.get('archived', null) in [null, true, false, ''] &&
+        wlTime(data.get('archivedAt', null)) &&
+        wlNum(data.get('userRating', null), 10) &&
+        wlNum(data.get('knownSeasons', null), 100) &&
+        wlNum(data.get('upcomingSeason', null), 100) &&
+        wlStr(data.get('upcomingSeasonDate', null), 30) &&
+        wlTime(data.get('newSeasonAt', null)) &&
+        wlTime(data.get('seasonCheckedAt', null)) &&
+        wlStr(data.get('releaseDate', null), 30) &&
+        wlStr(data.get('nextEpisodeDate', null), 30) &&
+        wlNum(data.get('nextEpisodeSeason', null), 100) &&
+        wlNum(data.get('nextEpisodeNumber', null), 1000) &&
+        wlList(data.get('seasonEpisodes', null), 100);
+    }
+
+    function isValidDailyChallenges(dc) {
+      return dc is map &&
+        dc.keys().hasOnly(['date', 'completedCount', 'target', 'claimed']) &&
+        dc.keys().hasAll(['completedCount', 'target', 'claimed']) &&
+        isOptionalDateString(dc, 'date') &&
+        dc.completedCount is number && dc.completedCount >= 0 && dc.completedCount <= 1000 &&
+        dc.target is number && dc.target >= 1 && dc.target <= 1000 &&
+        dc.claimed is bool;
+    }
+
+    function isValidUserRewards(data, uid) {
+      return hasOnlyAllowedFields([
+          'userId', 'xp', 'level', 'totalXp', 'dailyXp', 'dailyXpDate',
+          'currentStreak', 'longestStreak', 'lastActivityDate',
+          'achievements', 'dailyChallenges', 'updatedAt',
+          'streakFreezes', 'lastFreezeEarnedStreak', 'lastFreezeUsedDate',
+          'awardedTaskIds', 'awardedTaskIdsDate'
+        ]) &&
+        hasRequiredFields(['userId', 'xp', 'level', 'currentStreak', 'longestStreak']) &&
+        data.userId is string && data.userId == uid &&
+        data.xp is number && data.xp >= 0 && data.xp <= 100000000 &&
+        data.level is number && data.level >= 1 && data.level <= 100000 &&
+        (!('totalXp' in data) ||
+          (data.totalXp is number && data.totalXp >= 0 && data.totalXp <= 100000000)) &&
+        (!('dailyXp' in data) ||
+          (data.dailyXp is number && data.dailyXp >= 0 && data.dailyXp <= 1000000)) &&
+        isOptionalDateString(data, 'dailyXpDate') &&
+        data.currentStreak is number && data.currentStreak >= 0 && data.currentStreak <= 100000 &&
+        data.longestStreak is number && data.longestStreak >= 0 && data.longestStreak <= 100000 &&
+        isOptionalDateString(data, 'lastActivityDate') &&
+        (!('achievements' in data) ||
+          (data.achievements is list && data.achievements.size() <= 100)) &&
+        (!('dailyChallenges' in data) || data.dailyChallenges == null ||
+          isValidDailyChallenges(data.dailyChallenges)) &&
+        (!('updatedAt' in data) || data.updatedAt == null ||
+          data.updatedAt is timestamp ||
+          (data.updatedAt is number && data.updatedAt >= 0)) &&
+        isOptionalNonNegativeNumber(data, 'streakFreezes', 10) &&
+        isOptionalNonNegativeNumber(data, 'lastFreezeEarnedStreak', 100000) &&
+        isOptionalDateString(data, 'lastFreezeUsedDate') &&
+        (!('awardedTaskIds' in data) || data.awardedTaskIds == null ||
+          (data.awardedTaskIds is list && data.awardedTaskIds.size() <= 500)) &&
+        isOptionalDateString(data, 'awardedTaskIdsDate');
+    }
+
+    function isValidRewardEvent(data) {
+      return hasOnlyAllowedFields(['userId', 'type', 'xp', 'sourceTaskId', 'date', 'createdAt']) &&
+        hasRequiredFields(['userId', 'type', 'xp', 'date', 'createdAt']) &&
+        validString(data.userId, 1, 128) &&
+        data.type is string &&
+        data.type in ['task_complete', 'workout_logged', 'focus_hours', 'daily_challenge_bonus'] &&
+        data.xp is number && data.xp > 0 && data.xp <= 10000 &&
+        isOptionalNullableString(data, 'sourceTaskId', 128) &&
+        isDateString(data.date) &&
+        data.createdAt == request.time;
+    }
+
+    // ===============================================================
+    // Part B Domain Validators — PA-II Order Studio (create & update)
+    // ===============================================================
+
+    // 1. Office Settings (`users/{uid}/meta/settings`) — ~85 expressions
+    function isValidSettings(data) {
+      return data.keys().size() <= 50 &&
+             !data.keys().hasAny(['role', 'roles', 'isAdmin', 'admin', 'permissions', 'uid']) &&
+             (!('seeded' in data) || data.seeded is bool) &&
+             (!('updated_at' in data) || (data.updated_at is string && data.updated_at.size() <= 100)) &&
+             (!('ao_name' in data) || (data.ao_name is string && data.ao_name.size() <= 300)) &&
+             (!('financial_year' in data) || (data.financial_year is string && data.financial_year.size() <= 50)) &&
+             (!('budget_head_hq' in data) || (data.budget_head_hq is string && data.budget_head_hq.size() <= 5000)) &&
+             (!('budget_head_mission' in data) || (data.budget_head_mission is string && data.budget_head_mission.size() <= 5000));
+    }
+
+    // 2. Officer Case (`users/{uid}/officers/{officerId}`) — ~235 expressions
+    function isValidOfficer(data, officerId) {
+      return officerId.matches('^[0-9]{1,20}$') &&
+             data.keys().hasOnly([
+               'id', 'salutation', 'name', 'hq_designation', 'mission_designation',
+               'file_no', 'predecessor', 'posting_type', 'current_status',
+               'dependence', 'station', 'hq_office', 'email', 'phone',
+               'employee_code', 'pan_no', 'basic_pay', 'pay_level', 'dni', 'remarks',
+               'retain_cghs_card', 'return_overlap_granted', 'return_overlap_details',
+               'assumed_charge_hq', 'appointment_order', 'pay_fixation',
+               'desk_attachments_order', 'gpf', 'lpc_cn_form', 'passport_application',
+               'leave_record', 'lpc', 'transfer_grants_order', 'bid_invitation_letter',
+               'work_order_goods', 'final_clearance', 'relinquish_charge_hq',
+               'joined_mission_on', 'date_transfer_order', 'relinquish_charge_mission',
+               'assumed_charge_hq_return', 'charge_assumption_order_return',
+               'ta_bill', 'passport_surrender',
+               'case_data', 'is_demo', 'generated_doc_count', 'created_at', 'updated_at'
+             ]) &&
+             data.keys().hasAll(['id', 'name']) &&
+             data.id is int &&
+             data.id >= 0 &&
+             string(data.id) == officerId &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 300 &&
+             (!('basic_pay' in data) || (data.basic_pay is number && data.basic_pay >= 0 && data.basic_pay <= 100000000)) &&
+             (!('is_demo' in data) || (data.is_demo is int && (data.is_demo == 0 || data.is_demo == 1))) &&
+             (!('generated_doc_count' in data) || (data.generated_doc_count is int && data.generated_doc_count >= 0 && data.generated_doc_count <= 1000000)) &&
+             (!('case_data' in data) || (data.case_data is map && data.case_data.keys().size() <= 50)) &&
+             (!('remarks' in data) || (data.remarks is string && data.remarks.size() <= 5000)) &&
+             (!('retain_cghs_card' in data) || (data.retain_cghs_card is string && data.retain_cghs_card.size() <= 50)) &&
+             (!('return_overlap_granted' in data) || (data.return_overlap_granted is string && data.return_overlap_granted.size() <= 50)) &&
+             (!('return_overlap_details' in data) || (data.return_overlap_details is string && data.return_overlap_details.size() <= 1000)) &&
+             (!('created_at' in data) || (data.created_at is string && data.created_at.size() <= 100)) &&
+             (!('updated_at' in data) || (data.updated_at is string && data.updated_at.size() <= 100));
+    }
+
+    // 3. Generated Document History (`users/{uid}/officers/{officerId}/generated_docs/{docId}`) — ~130 expressions
+    function isValidGeneratedDoc(data, officerId) {
+      return data.keys().hasOnly([
+               'id', 'officer_id', 'doc_type', 'doc_title', 'doc_date', 'created_at',
+               'action', 'form_snapshot_json'
+             ]) &&
+             data.keys().hasAll([
+               'id', 'officer_id', 'doc_type', 'doc_title', 'doc_date', 'created_at'
+             ]) &&
+             data.id is int &&
+             data.id >= 0 &&
+             data.officer_id is int &&
+             data.officer_id >= 0 &&
+             string(data.officer_id) == officerId &&
+             data.doc_type is string && data.doc_type.size() > 0 && data.doc_type.size() <= 100 &&
+             data.doc_title is string && data.doc_title.size() > 0 && data.doc_title.size() <= 300 &&
+             data.doc_date is string && data.doc_date.size() <= 100 &&
+             data.created_at is string && data.created_at.size() > 0 && data.created_at.size() <= 100 &&
+             (!('action' in data) || (data.action is string && data.action in ['download', 'copy'])) &&
+             (!('form_snapshot_json' in data) || (data.form_snapshot_json is string && data.form_snapshot_json.size() <= 100000));
+    }
+
+    // 4. Station / Mission Master (`users/{uid}/stations/{stationId}`) — ~125 expressions
+    function isValidStation(data) {
+      return data.keys().hasOnly([
+               'id', 'station_key', 'mission_short', 'mission_full',
+               'territorial_division', 'territorial_division_short',
+               'territorial_officer_copy', 'sector_city'
+             ]) &&
+             data.keys().hasAll(['id', 'station_key', 'mission_short', 'mission_full']) &&
+             data.id is int &&
+             data.id >= 0 &&
+             data.station_key is string && data.station_key.size() > 0 && data.station_key.size() <= 200 &&
+             data.mission_short is string && data.mission_short.size() <= 100 &&
+             data.mission_full is string && data.mission_full.size() <= 300 &&
+             (!('territorial_division' in data) || (data.territorial_division is string && data.territorial_division.size() <= 300)) &&
+             (!('territorial_division_short' in data) || (data.territorial_division_short is string && data.territorial_division_short.size() <= 200)) &&
+             (!('territorial_officer_copy' in data) || (data.territorial_officer_copy is string && data.territorial_officer_copy.size() <= 1000)) &&
+             (!('sector_city' in data) || (data.sector_city is string && data.sector_city.size() <= 200));
+    }
+
+    // 5. Empanelled Vendor Master (`users/{uid}/vendors/{vendorId}`) — ~120 expressions
+    function isValidVendor(data) {
+      return data.keys().hasOnly([
+               'id', 'name', 'address', 'email', 'contact_no', 'sort_order', 'active'
+             ]) &&
+             data.keys().hasAll(['id', 'name', 'sort_order', 'active']) &&
+             data.id is int &&
+             data.id >= 0 &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 300 &&
+             (!('address' in data) || (data.address is string && data.address.size() <= 1000)) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 500)) &&
+             (!('contact_no' in data) || (data.contact_no is string && data.contact_no.size() <= 200)) &&
+             data.sort_order is number &&
+             data.sort_order >= -10000 &&
+             data.sort_order <= 100000 &&
+             data.active is int &&
+             (data.active == 0 || data.active == 1);
+    }
+
+    // 6. Immutable Data Entry Audit Log (`users/{uid}/entry_logs/{logId}`) — ~150 expressions
+    function isValidEntryLog(data, logId) {
+      return logId.matches('^[0-9]{1,20}$') &&
+             data.keys().hasOnly([
+               'id', 'timestamp', 'category', 'action', 'entity_name',
+               'officer_id', 'doc_type', 'summary', 'data_json'
+             ]) &&
+             data.keys().hasAll([
+               'id', 'timestamp', 'category', 'action', 'entity_name',
+               'summary', 'data_json'
+             ]) &&
+             data.id is int &&
+             data.id >= 0 &&
+             string(data.id) == logId &&
+             data.timestamp is string && data.timestamp.size() > 0 && data.timestamp.size() <= 100 &&
+             data.category is string &&
+             data.category in ['officer', 'document', 'tracker', 'station', 'vendor', 'settings', 'import'] &&
+             data.action is string && data.action.size() > 0 && data.action.size() <= 150 &&
+             data.entity_name is string && data.entity_name.size() <= 300 &&
+             (!('officer_id' in data) || (data.officer_id is int && data.officer_id >= 0)) &&
+             (!('doc_type' in data) || (data.doc_type is string && data.doc_type.size() <= 100)) &&
+             data.summary is string && data.summary.size() <= 2000 &&
+             data.data_json is string && data.data_json.size() <= 100000;
+    }
+
+    // ===============================================================
+    // Part A Collection Rules — Dayboard
+    // ===============================================================
+
+    match /tasks/{taskId} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() &&
+        uidUnchanged() &&
+        isValidTask(request.resource.data);
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+        isValidTask(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /exercises/{exerciseId} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() &&
+        uidUnchanged() &&
+        isValidExercise(request.resource.data);
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+        isValidExercise(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /medicines/{medicineId} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() &&
+        uidUnchanged() &&
+        isValidMedicine(request.resource.data);
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+        isValidMedicine(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /medicine_logs/{logId} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() &&
+        uidUnchanged() &&
+        isValidMedicineLog(request.resource.data);
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['userId', 'medicineId', 'date', 'scheduledTime']) &&
+        isValidMedicineLog(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /templates/{templateId} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() &&
+        uidUnchanged() &&
+        isValidTemplate(request.resource.data);
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+        isValidTemplate(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /links_and_lists/{itemId} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() &&
+        uidUnchanged() &&
+        isValidLinkOrListItem(request.resource.data);
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+        isValidLinkOrListItem(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /watchlist/{itemId} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() &&
+        uidUnchanged() &&
+        isValidWatchlistItem(request.resource.data);
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+        isValidWatchlistItem(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /user_rewards/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) &&
+        isValidUserRewards(request.resource.data, uid) &&
+        request.resource.data.updatedAt == request.time;
+      allow update: if isOwner(uid) &&
+        areImmutableFieldsUnchanged(['userId']) &&
+        isValidUserRewards(request.resource.data, uid) &&
+        request.resource.data.updatedAt == request.time &&
+        (!('xp' in resource.data) || request.resource.data.xp >= resource.data.xp) &&
+        (!('totalXp' in resource.data) || !('totalXp' in request.resource.data) ||
+          request.resource.data.totalXp >= resource.data.totalXp) &&
+        (!('level' in resource.data) || request.resource.data.level >= resource.data.level) &&
+        (!('longestStreak' in resource.data) ||
+          request.resource.data.longestStreak >= resource.data.longestStreak);
+      allow delete: if false;
+    }
+
+    match /reward_events/{eventId} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() &&
+        uidUnchanged() &&
+        isValidRewardEvent(request.resource.data);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Part B User-Scoped Collection Rules — PA-II Order Studio
+    // ===============================================================
+
+    match /users/{uid} {
+
+      // 1. Singleton office settings document
+      match /meta/settings {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidSettings(request.resource.data);
+        allow update: if isOwner(uid) && isValidSettings(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+
+      // 2. Officer cases & File Cover tracker
+      match /officers/{officerId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidOfficer(request.resource.data, officerId);
+        allow update: if isOwner(uid) &&
+                         areImmutableFieldsUnchanged(['id', 'created_at']) &&
+                         isValidOfficer(request.resource.data, officerId);
+        allow delete: if isOwner(uid);
+
+        // 3. Per-officer generated document history
+        match /generated_docs/{docId} {
+          allow read: if isOwner(uid);
+          allow create: if isOwner(uid) &&
+                           existsAfter(/databases/$(database)/documents/users/$(uid)/officers/$(officerId)) &&
+                           isValidGeneratedDoc(request.resource.data, officerId);
+          allow update: if isOwner(uid) &&
+                           existsAfter(/databases/$(database)/documents/users/$(uid)/officers/$(officerId)) &&
+                           areImmutableFieldsUnchanged(['id', 'officer_id', 'created_at']) &&
+                           isValidGeneratedDoc(request.resource.data, officerId);
+          allow delete: if isOwner(uid);
+        }
+      }
+
+      // 4. Stations / Missions master directory
+      match /stations/{stationId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidStation(request.resource.data);
+        allow update: if isOwner(uid) &&
+                         areImmutableFieldsUnchanged(['id']) &&
+                         isValidStation(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+
+      // 5. Empanelled packing & forwarding vendors master directory
+      match /vendors/{vendorId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidVendor(request.resource.data);
+        allow update: if isOwner(uid) &&
+                         areImmutableFieldsUnchanged(['id']) &&
+                         isValidVendor(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+
+      // 6. Immutable user data entry & update audit logs
+      match /entry_logs/{logId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidEntryLog(request.resource.data, logId);
+        allow update: if false;
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // ===============================================================
+    // Default Deny — block all other collections and subcollections
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
