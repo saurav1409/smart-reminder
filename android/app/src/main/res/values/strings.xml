@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Dayboard</string>
+    <string name="title_activity_main">Dayboard</string>
+    <string name="package_name">com.dayboard.app</string>
+    <string name="custom_url_scheme">com.dayboard.app</string>
+    <string name="widget_name">Dayboard</string>
+    <string name="widget_description">View and check off your Dayboard tasks, streak, and medicine alerts right from your home screen.</string>
+</resources>

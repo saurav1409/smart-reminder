@@ -1,0 +1,42 @@
+# Dayboard Android App & Home Screen Widget
+
+Dayboard is packaged with **Capacitor** and includes a native Android home screen widget (`DayboardWidgetProvider`) that syncs automatically with your Dayboard account—no extra Firebase Android setup or `google-services.json` required.
+
+## What the Widget Includes
+- **Live Tab Switching:** Switch between **Today**, **Work**, **Workout**, and **Skills** right on your home screen, with active counts on each tab.
+- **Tap to Complete:** Tap any **Today** or **Work** task to check it off immediately on the widget (completions sync to Firestore and award XP/streaks automatically).
+- **Workout & Skills Quick Log:** Tap a Workout or Skills item to open Dayboard directly on that tab to log sets or hours.
+- **Quick Add (`+`):** Opens Dayboard straight to the Add Task modal pre-selected to the widget's active tab.
+- **Progress, Streak & Medicine Alerts:** Displays daily completion progress, streak badge, and a clickable banner whenever a medicine dose is due.
+- **Light & Dark Mode:** Automatically adapts to your Android system theme and supports resizing (`4×3` default).
+
+## Build & Install on Your Android Phone
+
+1. **Pull changes to your laptop & install dependencies**
+   ```bash
+   git pull
+   npm install
+   ```
+
+2. **Build the web bundle & sync into the Android project**
+   ```bash
+   npm run android:sync
+   ```
+
+3. **Open in Android Studio & run on your phone**
+   ```bash
+   npm run android:open
+   ```
+   *(Or open the `android/` folder directly in Android Studio.)*
+   - Connect your Android phone with USB debugging enabled (or build an APK via **Build → Build Bundle(s) / APK(s) → Build APK(s)** and install it on your phone).
+   - Open **Dayboard** on your phone and sign in (Email & Password works out of the box inside the Android WebView).
+
+4. **Add the Widget to Your Home Screen**
+   - Long-press an empty space on your Android home screen → **Widgets** → scroll to **Dayboard** → drag onto your home screen and resize as desired.
+
+## Updating the Android App After Future Web Changes
+Whenever you edit the web app later, just run:
+```bash
+npm run android:sync
+```
+and rebuild/run from Android Studio.

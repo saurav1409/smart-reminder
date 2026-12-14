@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_bg">#141322</color>
+    <color name="widget_border">#2A2842</color>
+    <color name="widget_card_bg">#1E1C33</color>
+    <color name="widget_ink">#F4F3FF</color>
+    <color name="widget_ink_soft">#A9A5C7</color>
+    <color name="widget_ink_faint">#757196</color>
+    <color name="widget_violet">#8B7CF6</color>
+    <color name="widget_violet_soft">#2B264F</color>
+    <color name="widget_amber">#FBBF24</color>
+    <color name="widget_amber_bg">#3A2C12</color>
+    <color name="widget_teal">#2DD4BF</color>
+    <color name="widget_coral">#F87171</color>
+    <color name="widget_purple">#A78BFA</color>
+    <color name="widget_tab_strip_bg">#1B1930</color>
+    <color name="widget_checkbox_stroke">#4F4A73</color>
+</resources>

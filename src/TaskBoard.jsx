@@ -1,4 +1,4 @@
-﻿import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Briefcase,
   Calendar,
@@ -82,6 +82,7 @@ import { getEffectiveDailyChallenge } from './utils/rewardsUtils';
 import { useTaskReminders } from './hooks/useTaskReminders';
 import { useWatchlistAlerts } from './hooks/useWatchlistAlerts';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
+import { useAndroidWidgetSync } from './hooks/useAndroidWidgetSync';
 import {
   buildProgressNote,
   buildSnoozeDateTime,
@@ -177,6 +178,7 @@ const ViewFallback = () => (
 
 export default function TaskBoard({ user }) {
   const [tasks, setTasks] = useState([]);
+  const [tasksLoaded, setTasksLoaded] = useState(false);
   const [currentDate, setCurrentDate] = useState(() => formatLocalDate(new Date()));
   const [linksAndLists, setLinksAndLists] = useState([]);
   const [watchlist, setWatchlist] = useState([]);
@@ -357,6 +359,7 @@ export default function TaskBoard({ user }) {
       { includeMetadataChanges: true },
       (snap) => {
         setTasks(toList(snap));
+        setTasksLoaded(true);
         setHasPendingWrites(Boolean(snap.metadata?.hasPendingWrites));
       },
       (err) => console.error('tasks listener:', err)
@@ -1521,6 +1524,39 @@ export default function TaskBoard({ user }) {
     if (!user) return;
     syncRemindersToServiceWorker(tasks, todayDoses, medicineNow);
   }, [user, tasks, todayDoses, medicineNow]);
+
+  // Sync live tasks, medicines, and streak stats to the Android home screen widget
+  // when running inside the Capacitor Android app (safe no-op on web/PWA).
+  useAndroidWidgetSync({
+    user,
+    tasks,
+    tasksLoaded,
+    allActiveRootTasks,
+    todayDate,
+    currentDate,
+    completedTodayCount: completedTodayTasks.length,
+    todayTaskTotal,
+    todayCompletionPercent,
+    dueDoses,
+    rewardsData,
+    onCompleteTaskFromWidget: handleComplete,
+    onWidgetLaunchAction: (launchAction) => {
+      const action = launchAction?.action;
+      const tab = launchAction?.tab;
+      if (action === 'medicines') {
+        setCurrentView('medicines');
+        return;
+      }
+      if (tab && TAB_KEYS.includes(tab)) {
+        setActiveTab(tab);
+      }
+      setCurrentView('board');
+      if (action === 'quickadd') {
+        setTaskToEdit(null);
+        setIsModalOpen(true);
+      }
+    },
+  });
 
   // Execute interactive notification actions (Done / Snooze +1h / Mark taken / Open)
   // received either via Service Worker postMessage or via URL query params on cold launch.

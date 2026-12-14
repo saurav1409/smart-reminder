@@ -4,6 +4,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import Login from './Login';
 import TaskBoard from './TaskBoard';
 import ErrorBoundary from './components/ErrorBoundary';
+import { clearAndroidWidgetSnapshot } from './utils/androidWidgetBridge';
 
 function App() {
   const [user, setUser] = useState(null);
@@ -15,6 +16,9 @@ function App() {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setLoading(false);
+      if (!currentUser) {
+        clearAndroidWidgetSnapshot();
+      }
     });
     return () => unsubscribe();
   }, []);
