@@ -1,8 +1,65 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import CountUp from './CountUp';
 import ModalShell from './ModalShell';
+import {
+  isAndroidWidgetAvailable,
+  stopNativeVibration,
+  triggerNativeVibration,
+} from '../utils/androidWidgetBridge';
 
 const REST_PRESETS_SEC = [60, 90, 120, 180];
+const REST_CUE_STORAGE_KEY = 'dayboard_rest_cue_prefs_v1';
+const SOUND_DURATION_OPTIONS = [
+  { label: 'Off', sec: 0 },
+  { label: '0.5s', sec: 0.5 },
+  { label: '1.5s', sec: 1.5 },
+  { label: '3s', sec: 3 },
+  { label: '5s', sec: 5 },
+];
+const VIBRATION_DURATION_OPTIONS = [
+  { label: 'Off', sec: 0 },
+  { label: '0.5s', sec: 0.5 },
+  { label: '1s', sec: 1 },
+  { label: '2s', sec: 2 },
+  { label: '3s', sec: 3 },
+  { label: '5s', sec: 5 },
+];
+
+const DEFAULT_REST_CUE_PREFS = {
+  soundDurationSec: 1.5,
+  vibrationDurationSec: 1.5,
+};
+
+const clampCueSeconds = (value, fallback) => {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, Math.min(10, Math.round(num * 10) / 10));
+};
+
+const loadRestCuePrefs = () => {
+  try {
+    const raw = localStorage.getItem(REST_CUE_STORAGE_KEY);
+    if (!raw) return DEFAULT_REST_CUE_PREFS;
+    const parsed = JSON.parse(raw);
+    return {
+      soundDurationSec: clampCueSeconds(parsed?.soundDurationSec, DEFAULT_REST_CUE_PREFS.soundDurationSec),
+      vibrationDurationSec: clampCueSeconds(
+        parsed?.vibrationDurationSec,
+        DEFAULT_REST_CUE_PREFS.vibrationDurationSec
+      ),
+    };
+  } catch {
+    return DEFAULT_REST_CUE_PREFS;
+  }
+};
+
+const saveRestCuePrefs = (prefs) => {
+  try {
+    localStorage.setItem(REST_CUE_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage write failures
+  }
+};
 
 const formatTimer = (totalSeconds) => {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -18,37 +75,139 @@ const formatSetsSummary = (setsData = []) => {
     .join(' · ');
 };
 
-const playRestCompleteCue = () => {
+const buildWebVibrationPattern = (durationMs) => {
+  const safeMs = Math.max(0, Math.round(durationMs));
+  if (safeMs <= 0) return [];
+  if (safeMs <= 500) return [safeMs];
+  const pattern = [];
+  let remaining = safeMs;
+  while (remaining > 0) {
+    const onMs = Math.min(320, remaining);
+    pattern.push(onMs);
+    remaining -= onMs;
+    if (remaining > 0) {
+      const offMs = Math.min(140, remaining);
+      pattern.push(offMs);
+      remaining -= offMs;
+    }
+  }
+  return pattern;
+};
+
+let activeCueAudioCtx = null;
+let activeCueCleanupTimer = null;
+
+const unlockRestAudio = () => {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!activeCueAudioCtx || activeCueAudioCtx.state === 'closed') {
+      activeCueAudioCtx = new AudioCtx();
+    }
+    if (activeCueAudioCtx.state === 'suspended') {
+      activeCueAudioCtx.resume().catch(() => {});
+    }
+  } catch {
+    // AudioContext unsupported
+  }
+};
+
+const stopRestCompleteCue = () => {
+  if (activeCueCleanupTimer) {
+    window.clearTimeout(activeCueCleanupTimer);
+    activeCueCleanupTimer = null;
+  }
+  if (activeCueAudioCtx && activeCueAudioCtx.state !== 'closed') {
+    activeCueAudioCtx.close().catch(() => {});
+    activeCueAudioCtx = null;
+  }
+  stopNativeVibration();
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate([180, 90, 180]);
+      navigator.vibrate(0);
     }
   } catch {
     // Vibration unavailable
   }
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const beep = (startOffset, freq) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.001, ctx.currentTime + startOffset);
-      gain.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + startOffset + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + startOffset + 0.22);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(ctx.currentTime + startOffset);
-      osc.stop(ctx.currentTime + startOffset + 0.24);
-    };
-    beep(0, 660);
-    beep(0.24, 880);
-    window.setTimeout(() => ctx.close().catch(() => {}), 700);
-  } catch {
-    // AudioContext blocked or unsupported
+};
+
+const playRestCompleteCue = (prefs = DEFAULT_REST_CUE_PREFS, onDone = null) => {
+  stopRestCompleteCue();
+  const soundSec = clampCueSeconds(prefs?.soundDurationSec, DEFAULT_REST_CUE_PREFS.soundDurationSec);
+  const vibSec = clampCueSeconds(
+    prefs?.vibrationDurationSec,
+    DEFAULT_REST_CUE_PREFS.vibrationDurationSec
+  );
+
+  // Vibration (native Android Vibrator when in Capacitor APK, Web Vibration API in browsers)
+  if (vibSec > 0) {
+    const vibMs = Math.round(vibSec * 1000);
+    if (isAndroidWidgetAvailable()) {
+      triggerNativeVibration(vibMs);
+    } else {
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(buildWebVibrationPattern(vibMs));
+        }
+      } catch {
+        // Vibration unavailable
+      }
+    }
   }
+
+  // Sound (repeating clean two-tone chime filling the chosen duration)
+  if (soundSec > 0) {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        activeCueAudioCtx = ctx;
+        if (ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+        const scheduleTone = (startOffset, toneDur, freq) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0.001, ctx.currentTime + startOffset);
+          gain.gain.exponentialRampToValueAtTime(0.16, ctx.currentTime + startOffset + 0.02);
+          gain.gain.exponentialRampToValueAtTime(
+            0.001,
+            ctx.currentTime + startOffset + Math.max(0.08, toneDur)
+          );
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + startOffset);
+          osc.stop(ctx.currentTime + startOffset + Math.max(0.1, toneDur + 0.02));
+        };
+
+        let cursor = 0;
+        let step = 0;
+        while (cursor < soundSec) {
+          const remaining = soundSec - cursor;
+          const noteDur = Math.min(0.22, remaining);
+          const freq = step % 2 === 0 ? 660 : 880;
+          scheduleTone(cursor, noteDur, freq);
+          // Add brief pause between chime pairs so longer alarms sound pleasant and rhythmic
+          cursor += step % 2 === 0 ? 0.24 : 0.42;
+          step += 1;
+        }
+      }
+    } catch {
+      // AudioContext blocked or unsupported
+    }
+  }
+
+  const totalWaitMs = Math.max(soundSec, vibSec) * 1000 + 250;
+  activeCueCleanupTimer = window.setTimeout(() => {
+    if (activeCueAudioCtx && activeCueAudioCtx.state !== 'closed') {
+      activeCueAudioCtx.close().catch(() => {});
+      activeCueAudioCtx = null;
+    }
+    activeCueCleanupTimer = null;
+    if (typeof onDone === 'function') onDone();
+  }, totalWaitMs);
 };
 
 const WorkoutMetricChart = ({ data, metric, title, unitLabel, tooltipSuffix, color }) => {
@@ -456,10 +615,25 @@ export function WorkoutLogModal({
   const [restRemaining, setRestRemaining] = useState(0);
   const [restRunning, setRestRunning] = useState(false);
   const [restCompleted, setRestCompleted] = useState(false);
+  const [restCuePrefs, setRestCuePrefs] = useState(loadRestCuePrefs);
+  const [showCueSettings, setShowCueSettings] = useState(false);
+  const [isTestingCue, setIsTestingCue] = useState(false);
   const timerRef = useRef(null);
+  const restCuePrefsRef = useRef(restCuePrefs);
+  restCuePrefsRef.current = restCuePrefs;
+
+  const updateRestCuePrefs = (patch) => {
+    setRestCuePrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveRestCuePrefs(next);
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!task) {
+      stopRestCompleteCue();
+      setIsTestingCue(false);
       setRestRunning(false);
       setRestRemaining(0);
       setRestCompleted(false);
@@ -471,6 +645,8 @@ export function WorkoutLogModal({
     // Reset only when switching task or opening modal
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task?.id, isEditing]);
+
+  useEffect(() => () => stopRestCompleteCue(), []);
 
   const restRemainingRef = useRef(restRemaining);
   restRemainingRef.current = restRemaining;
@@ -490,7 +666,7 @@ export function WorkoutLogModal({
         setRestRemaining(0);
         setRestRunning(false);
         setRestCompleted(true);
-        playRestCompleteCue();
+        playRestCompleteCue(restCuePrefsRef.current);
         return;
       }
       setRestRemaining(left);
@@ -507,6 +683,9 @@ export function WorkoutLogModal({
   }, [restRunning]);
 
   const startRestTimer = (seconds) => {
+    stopRestCompleteCue();
+    setIsTestingCue(false);
+    unlockRestAudio();
     setRestDuration(seconds);
     setRestRemaining(seconds);
     setRestCompleted(false);
@@ -514,9 +693,22 @@ export function WorkoutLogModal({
   };
 
   const resetRestTimer = () => {
+    stopRestCompleteCue();
+    setIsTestingCue(false);
     setRestRunning(false);
     setRestRemaining(0);
     setRestCompleted(false);
+  };
+
+  const handleToggleTestCue = () => {
+    if (isTestingCue) {
+      stopRestCompleteCue();
+      setIsTestingCue(false);
+      return;
+    }
+    unlockRestAudio();
+    setIsTestingCue(true);
+    playRestCompleteCue(restCuePrefs, () => setIsTestingCue(false));
   };
 
   const handleAddSet = () => {
@@ -631,9 +823,24 @@ export function WorkoutLogModal({
       {/* Built-in Rest Timer */}
       <div className="mb-4 rounded-2xl border border-line bg-mist/45 px-3.5 py-2.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <span className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-ink-soft">
-            ⏱ Rest Timer
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-ink-soft">
+              ⏱ Rest Timer
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowCueSettings((prev) => !prev)}
+              className={`rounded-lg px-2 py-0.5 text-[10px] font-mono font-semibold border transition cursor-pointer ${
+                showCueSettings
+                  ? 'bg-teal-soft text-teal-dark border-teal/35'
+                  : 'bg-paper text-ink-soft border-line hover:text-ink'
+              }`}
+              title="Configure rest completion sound & vibration duration"
+            >
+              🔔 {restCuePrefs.soundDurationSec === 0 ? 'Mute' : `${restCuePrefs.soundDurationSec}s`} · 📳{' '}
+              {restCuePrefs.vibrationDurationSec === 0 ? 'Off' : `${restCuePrefs.vibrationDurationSec}s`}
+            </button>
+          </div>
           <div className="flex items-center gap-1">
             {REST_PRESETS_SEC.map((sec) => (
               <button
@@ -651,6 +858,65 @@ export function WorkoutLogModal({
             ))}
           </div>
         </div>
+
+        {showCueSettings && (
+          <div className="mt-2.5 pt-2.5 border-t border-line/70 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-[11px] font-semibold text-ink-soft">Sound duration</span>
+              <div className="flex items-center gap-1 flex-wrap">
+                {SOUND_DURATION_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.sec}
+                    type="button"
+                    onClick={() => updateRestCuePrefs({ soundDurationSec: opt.sec })}
+                    className={`rounded-lg px-2 py-0.5 text-[10.5px] font-mono font-semibold border transition ${
+                      restCuePrefs.soundDurationSec === opt.sec
+                        ? 'bg-teal text-white border-teal'
+                        : 'bg-paper text-ink-soft border-line hover:border-teal/40'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-[11px] font-semibold text-ink-soft">Vibration duration</span>
+              <div className="flex items-center gap-1 flex-wrap">
+                {VIBRATION_DURATION_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.sec}
+                    type="button"
+                    onClick={() => updateRestCuePrefs({ vibrationDurationSec: opt.sec })}
+                    className={`rounded-lg px-2 py-0.5 text-[10.5px] font-mono font-semibold border transition ${
+                      restCuePrefs.vibrationDurationSec === opt.sec
+                        ? 'bg-teal text-white border-teal'
+                        : 'bg-paper text-ink-soft border-line hover:border-teal/40'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end pt-0.5">
+              <button
+                type="button"
+                onClick={handleToggleTestCue}
+                disabled={
+                  !isTestingCue &&
+                  restCuePrefs.soundDurationSec === 0 &&
+                  restCuePrefs.vibrationDurationSec === 0
+                }
+                className="rounded-lg bg-paper border border-teal/35 px-2.5 py-1 text-[10.5px] font-semibold text-teal-dark hover:bg-teal hover:text-white transition disabled:opacity-40"
+              >
+                {isTestingCue ? 'Stop preview' : 'Test alert'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {(restRemaining > 0 || restCompleted) && (
           <div className="mt-2.5 pt-2 border-t border-line/70">

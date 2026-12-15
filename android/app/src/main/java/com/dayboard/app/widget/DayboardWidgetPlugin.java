@@ -1,5 +1,11 @@
 package com.dayboard.app.widget;
 
+import android.content.Context;
+import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -10,10 +16,12 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONObject;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Capacitor plugin exposing Android home screen widget sync methods to Dayboard.
+ * Capacitor plugin exposing Android home screen widget sync and native vibration
+ * controls to Dayboard.
  */
 @CapacitorPlugin(name = "DayboardWidget")
 public class DayboardWidgetPlugin extends Plugin {
@@ -93,5 +101,82 @@ public class DayboardWidgetPlugin extends Plugin {
         }
 
         call.resolve(result);
+    }
+
+    @PluginMethod
+    public void vibrate(PluginCall call) {
+        Integer rawMs = call.getInt("durationMs", 1500);
+        int durationMs = rawMs != null ? Math.max(0, Math.min(10000, rawMs)) : 0;
+        Vibrator vibrator = getVibrator(getContext());
+        if (vibrator == null || !vibrator.hasVibrator() || durationMs <= 0) {
+            call.resolve();
+            return;
+        }
+
+        try {
+            vibrator.cancel();
+            long[] pattern = buildPulsePattern(durationMs);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (pattern.length == 2) {
+                    vibrator.vibrate(
+                        VibrationEffect.createOneShot(pattern[1], VibrationEffect.DEFAULT_AMPLITUDE)
+                    );
+                } else {
+                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1));
+                }
+            } else {
+                //noinspection deprecation
+                vibrator.vibrate(pattern, -1);
+            }
+        } catch (Exception ignored) {
+            // Ignore vibration hardware errors
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void stopVibrate(PluginCall call) {
+        Vibrator vibrator = getVibrator(getContext());
+        if (vibrator != null) {
+            try {
+                vibrator.cancel();
+            } catch (Exception ignored) {}
+        }
+        call.resolve();
+    }
+
+    private static Vibrator getVibrator(Context context) {
+        if (context == null) return null;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VibratorManager vm = (VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+            return vm != null ? vm.getDefaultVibrator() : null;
+        }
+        //noinspection deprecation
+        return (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+    }
+
+    private static long[] buildPulsePattern(int totalMs) {
+        List<Long> timings = new ArrayList<>();
+        timings.add(0L); // Start immediately
+        if (totalMs <= 500) {
+            timings.add((long) totalMs);
+        } else {
+            int remaining = totalMs;
+            while (remaining > 0) {
+                int onMs = Math.min(320, remaining);
+                timings.add((long) onMs);
+                remaining -= onMs;
+                if (remaining > 0) {
+                    int offMs = Math.min(140, remaining);
+                    timings.add((long) offMs);
+                    remaining -= offMs;
+                }
+            }
+        }
+        long[] result = new long[timings.size()];
+        for (int i = 0; i < timings.size(); i++) {
+            result[i] = timings.get(i);
+        }
+        return result;
     }
 }

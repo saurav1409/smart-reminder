@@ -81,3 +81,24 @@ export function subscribeToAndroidWidgetEvents(onEvent) {
     }
   };
 }
+
+export async function triggerNativeVibration(durationMs) {
+  if (!isAndroidWidgetAvailable()) return false;
+  try {
+    await DayboardWidget.vibrate({ durationMs: Math.max(0, Math.round(Number(durationMs) || 0)) });
+    return true;
+  } catch (err) {
+    console.warn('Android native vibration failed:', err);
+    return false;
+  }
+}
+
+export async function stopNativeVibration() {
+  if (!isAndroidWidgetAvailable()) return false;
+  try {
+    await DayboardWidget.stopVibrate();
+    return true;
+  } catch {
+    return false;
+  }
+}

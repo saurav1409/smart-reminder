@@ -797,6 +797,16 @@ test('filterTasksBySearch matches subtasks, ignores deleted subtasks, and filter
 
   const workoutOnly = filterTasksBySearch(roots, allTasks, '', 'workout');
   assert.deepEqual(workoutOnly.tasks.map((t) => t.id), ['t3']);
+
+  // Completed (ticked) tasks appear after open tasks in search results, preserving relative order
+  const mixedRoots = [
+    { id: 'c1', content: 'Visa approval - Ayush', column: 'completed', previousColumn: 'work' },
+    { id: 'o1', content: 'Visa approval - Shivji', column: 'work' },
+    { id: 'c2', content: 'Visa approval - Swapnil', column: 'completed', previousColumn: 'work' },
+    { id: 'o2', content: 'Visa approval - Amit', column: 'today' },
+  ];
+  const mixedSearch = filterTasksBySearch(mixedRoots, mixedRoots, 'visa');
+  assert.deepEqual(mixedSearch.tasks.map((t) => t.id), ['o1', 'o2', 'c1', 'c2']);
 });
 
 test('SW reminder payload and deep-link notification parser handle valid and invalid inputs', () => {

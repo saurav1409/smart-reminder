@@ -1,7 +1,16 @@
 package com.dayboard.app;
 
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Bundle;
+import android.view.View;
+
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.dayboard.app.widget.DayboardWidgetPlugin;
 import com.dayboard.app.widget.DayboardWidgetProvider;
@@ -14,7 +23,39 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(DayboardWidgetPlugin.class);
         super.onCreate(savedInstanceState);
+        applySystemBarSafeInsets();
         captureWidgetIntent(getIntent(), false);
+    }
+
+    /**
+     * Android 15 (targetSdk 35) enforces edge-to-edge by default, which causes the
+     * WebView to draw underneath the status bar (clock/battery) and navigation bar.
+     * Apply system bar & display cutout insets as padding on the root content view.
+     */
+    private void applySystemBarSafeInsets() {
+        View contentView = findViewById(android.R.id.content);
+        if (contentView == null) return;
+
+        contentView.setBackgroundColor(ContextCompat.getColor(this, R.color.widget_bg));
+
+        boolean isNight =
+            (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        WindowInsetsControllerCompat controller =
+            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (controller != null) {
+            controller.setAppearanceLightStatusBars(!isNight);
+            controller.setAppearanceLightNavigationBars(!isNight);
+        }
+
+        ViewCompat.setOnApplyWindowInsetsListener(contentView, (view, windowInsets) -> {
+            Insets insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+            );
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
+        ViewCompat.requestApplyInsets(contentView);
     }
 
     @Override

@@ -1988,6 +1988,16 @@
     }
   }
 
+  .border-teal\/35 {
+    border-color: #14b8a659;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .border-teal\/35 {
+      border-color: color-mix(in oklab, var(--color-teal) 35%, transparent);
+    }
+  }
+
   .border-transparent {
     border-color: #0000;
   }
@@ -3466,6 +3476,10 @@
     padding-block: calc(var(--spacing) * 24);
   }
 
+  .pt-0\.5 {
+    padding-top: calc(var(--spacing) * .5);
+  }
+
   .pt-1 {
     padding-top: var(--spacing);
   }
@@ -4180,6 +4194,11 @@
 
   .opacity-100 {
     opacity: 1;
+  }
+
+  .shadow {
+    --tw-shadow: 0 1px 3px 0 var(--tw-shadow-color, #0000001a), 0 1px 2px -1px var(--tw-shadow-color, #0000001a);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
   }
 
   .shadow-2xl {
@@ -5665,6 +5684,14 @@
 
 .dashboard-shell {
   isolation: isolate;
+  padding-top: calc(1rem + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 640px) {
+  .dashboard-shell {
+    padding-top: calc(1.75rem + env(safe-area-inset-top, 0px));
+  }
 }
 
 .dashboard-shell.sky-active:before, .dashboard-shell.sky-active:after {
@@ -5989,7 +6016,7 @@
   --color-teal-700: #5eead4;
 }
 
-.theme-dark .dashboard-shell {
+.theme-dark .dashboard-shell:not(.sky-active) {
   background-color: #090e1e !important;
 }
 

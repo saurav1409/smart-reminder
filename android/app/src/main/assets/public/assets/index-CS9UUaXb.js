@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/AddTaskModal-DKsumlyW.js","assets/react-vendor-CciThgMB.js","assets/firebase-vendor-DC1CDvxu.js","assets/TemplateManager-BS2p_dWN.js","assets/ExerciseManager-DTIZStmx.js","assets/MedicineManager-CHARE01K.js","assets/RewardsDashboard-DrawcnIn.js","assets/LinksView-wPYBrf-Z.js","assets/WatchlistView-BZCKQ-I-.js","assets/AparReportModal-DIV8SXvn.js","assets/excelBackup-D0rOYCGi.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/AddTaskModal-BValxbGl.js","assets/react-vendor-CciThgMB.js","assets/firebase-vendor-DC1CDvxu.js","assets/TemplateManager-D4nscG1Z.js","assets/ExerciseManager-CnH_MVv9.js","assets/MedicineManager-wxlV9Fi4.js","assets/RewardsDashboard-BgOaqLOm.js","assets/LinksView-Bz4nUxNL.js","assets/WatchlistView-CNX3h3In.js","assets/AparReportModal-CD0hJIhc.js","assets/excelBackup-CelgY3B7.js"])))=>i.map(i=>d[i]);
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
@@ -730,9 +730,18 @@ const STARS = [
   { x: 245, y: 218, r: 1.3, delay: "1.6s", opacity: 0.55 },
   { x: 356, y: 66, r: 1.8, delay: "1.8s", opacity: 0.78 },
   { x: 468, y: 34, r: 1.5, delay: "2.7s", opacity: 0.68 },
-  { x: 585, y: 58, r: 1.7, delay: "0.4s", opacity: 0.7 },
-  { x: 718, y: 32, r: 2, delay: "1.5s", opacity: 0.78, sparkle: true },
-  { x: 842, y: 64, r: 1.6, delay: "2.1s", opacity: 0.72 },
+  { x: 540, y: 108, r: 1.9, delay: "0.7s", opacity: 0.84, sparkle: true },
+  { x: 585, y: 48, r: 1.8, delay: "0.4s", opacity: 0.78 },
+  { x: 622, y: 174, r: 1.5, delay: "2.0s", opacity: 0.72 },
+  { x: 668, y: 84, r: 2.1, delay: "1.2s", opacity: 0.9, sparkle: true },
+  { x: 718, y: 32, r: 2.1, delay: "1.5s", opacity: 0.86, sparkle: true },
+  { x: 762, y: 132, r: 1.6, delay: "0.2s", opacity: 0.76 },
+  { x: 804, y: 214, r: 1.5, delay: "2.6s", opacity: 0.7 },
+  { x: 842, y: 64, r: 1.9, delay: "2.1s", opacity: 0.84, sparkle: true },
+  { x: 896, y: 148, r: 1.6, delay: "1.0s", opacity: 0.74 },
+  { x: 604, y: 276, r: 1.4, delay: "1.9s", opacity: 0.62 },
+  { x: 744, y: 264, r: 1.7, delay: "0.5s", opacity: 0.68 },
+  { x: 878, y: 288, r: 1.4, delay: "2.8s", opacity: 0.6 },
   { x: 968, y: 40, r: 1.8, delay: "0.9s", opacity: 0.76 },
   { x: 1084, y: 118, r: 1.5, delay: "2.5s", opacity: 0.72 },
   { x: 1168, y: 48, r: 2.2, delay: "1.3s", opacity: 0.9, sparkle: true },
@@ -745,14 +754,15 @@ const STARS = [
   { x: 1264, y: 252, r: 1.2, delay: "1.7s", opacity: 0.48 }
 ];
 const CLOUDS = [
-  { y: 84, scale: 1.15, duration: "68s", delay: "-14s", staticX: "140px", opacity: 0.92, variant: "wide" },
-  { y: 158, scale: 0.85, duration: "96s", delay: "-62s", staticX: "1120px", opacity: 0.78, variant: "puff" },
+  { y: 84, scale: 1.15, duration: "68s", delay: "-32s", staticX: "640px", opacity: 0.92, variant: "wide" },
+  { y: 158, scale: 0.85, duration: "96s", delay: "-52s", staticX: "820px", opacity: 0.8, variant: "puff" },
   { y: 54, scale: 0.72, duration: "118s", delay: "-88s", staticX: "880px", opacity: 0.68, variant: "wide" },
-  { y: 232, scale: 1, duration: "78s", delay: "-38s", staticX: "240px", opacity: 0.72, variant: "puff" },
+  { y: 232, scale: 1, duration: "78s", delay: "-38s", staticX: "580px", opacity: 0.74, variant: "puff" },
   { y: 122, scale: 0.92, duration: "84s", delay: "-68s", staticX: "1240px", opacity: 0.82, variant: "wide" }
 ];
 const SHOOTING_STARS = [
   { x: 180, y: 58, duration: "13s", delay: "2s" },
+  { x: 560, y: 68, duration: "15s", delay: "4.5s" },
   { x: 960, y: 42, duration: "17s", delay: "8.5s" }
 ];
 const HORIZON_PALETTES = {
@@ -4494,7 +4504,13 @@ function filterTasksBySearch(rootTasks = [], allTasks = [], searchQuery = "", ca
     }
     return rootText.includes(q) || subtaskMatch;
   });
-  return { tasks: matched, matchedSubtaskParentIds };
+  const openTasks = [];
+  const completedTasks = [];
+  matched.forEach((task) => {
+    if (task.column === "completed") completedTasks.push(task);
+    else openTasks.push(task);
+  });
+  return { tasks: [...openTasks, ...completedTasks], matchedSubtaskParentIds };
 }
 const CATEGORY_FILTERS = [
   { id: "all", label: "All" },
@@ -4745,7 +4761,623 @@ function ModalShell({
     }
   );
 }
+/*! Capacitor: https://capacitorjs.com/ - MIT License */
+var ExceptionCode;
+(function(ExceptionCode2) {
+  ExceptionCode2["Unimplemented"] = "UNIMPLEMENTED";
+  ExceptionCode2["Unavailable"] = "UNAVAILABLE";
+})(ExceptionCode || (ExceptionCode = {}));
+class CapacitorException extends Error {
+  constructor(message, code, data) {
+    super(message);
+    this.message = message;
+    this.code = code;
+    this.data = data;
+  }
+}
+const getPlatformId = (win) => {
+  var _a, _b;
+  if (win === null || win === void 0 ? void 0 : win.androidBridge) {
+    return "android";
+  } else if ((_b = (_a = win === null || win === void 0 ? void 0 : win.webkit) === null || _a === void 0 ? void 0 : _a.messageHandlers) === null || _b === void 0 ? void 0 : _b.bridge) {
+    return "ios";
+  } else {
+    return "web";
+  }
+};
+const createCapacitor = (win) => {
+  const capCustomPlatform = win.CapacitorCustomPlatform || null;
+  const cap = win.Capacitor || {};
+  const Plugins = cap.Plugins = cap.Plugins || {};
+  const getPlatform = () => {
+    return capCustomPlatform !== null ? capCustomPlatform.name : getPlatformId(win);
+  };
+  const isNativePlatform = () => getPlatform() !== "web";
+  const isPluginAvailable = (pluginName) => {
+    const plugin = registeredPlugins.get(pluginName);
+    if (plugin === null || plugin === void 0 ? void 0 : plugin.platforms.has(getPlatform())) {
+      return true;
+    }
+    if (getPluginHeader(pluginName)) {
+      return true;
+    }
+    return false;
+  };
+  const getPluginHeader = (pluginName) => {
+    var _a;
+    return (_a = cap.PluginHeaders) === null || _a === void 0 ? void 0 : _a.find((h) => h.name === pluginName);
+  };
+  const handleError = (err) => win.console.error(err);
+  const registeredPlugins = /* @__PURE__ */ new Map();
+  const registerPlugin2 = (pluginName, jsImplementations = {}) => {
+    const registeredPlugin = registeredPlugins.get(pluginName);
+    if (registeredPlugin) {
+      console.warn(`Capacitor plugin "${pluginName}" already registered. Cannot register plugins twice.`);
+      return registeredPlugin.proxy;
+    }
+    const platform = getPlatform();
+    const pluginHeader = getPluginHeader(pluginName);
+    let jsImplementation;
+    const loadPluginImplementation = async () => {
+      if (!jsImplementation && platform in jsImplementations) {
+        jsImplementation = typeof jsImplementations[platform] === "function" ? jsImplementation = await jsImplementations[platform]() : jsImplementation = jsImplementations[platform];
+      } else if (capCustomPlatform !== null && !jsImplementation && "web" in jsImplementations) {
+        jsImplementation = typeof jsImplementations["web"] === "function" ? jsImplementation = await jsImplementations["web"]() : jsImplementation = jsImplementations["web"];
+      }
+      return jsImplementation;
+    };
+    const createPluginMethod = (impl, prop) => {
+      var _a, _b;
+      if (pluginHeader) {
+        const methodHeader = pluginHeader === null || pluginHeader === void 0 ? void 0 : pluginHeader.methods.find((m) => prop === m.name);
+        if (methodHeader) {
+          if (methodHeader.rtype === "promise") {
+            return (options) => cap.nativePromise(pluginName, prop.toString(), options);
+          } else {
+            return (options, callback) => cap.nativeCallback(pluginName, prop.toString(), options, callback);
+          }
+        } else if (impl) {
+          return (_a = impl[prop]) === null || _a === void 0 ? void 0 : _a.bind(impl);
+        }
+      } else if (impl) {
+        return (_b = impl[prop]) === null || _b === void 0 ? void 0 : _b.bind(impl);
+      } else {
+        throw new CapacitorException(`"${pluginName}" plugin is not implemented on ${platform}`, ExceptionCode.Unimplemented);
+      }
+    };
+    const createPluginMethodWrapper = (prop) => {
+      let remove;
+      const wrapper = (...args) => {
+        const p = loadPluginImplementation().then((impl) => {
+          const fn = createPluginMethod(impl, prop);
+          if (fn) {
+            const p2 = fn(...args);
+            remove = p2 === null || p2 === void 0 ? void 0 : p2.remove;
+            return p2;
+          } else {
+            throw new CapacitorException(`"${pluginName}.${prop}()" is not implemented on ${platform}`, ExceptionCode.Unimplemented);
+          }
+        });
+        if (prop === "addListener") {
+          p.remove = async () => remove();
+        }
+        return p;
+      };
+      wrapper.toString = () => `${prop.toString()}() { [capacitor code] }`;
+      Object.defineProperty(wrapper, "name", {
+        value: prop,
+        writable: false,
+        configurable: false
+      });
+      return wrapper;
+    };
+    const addListener = createPluginMethodWrapper("addListener");
+    const removeListener = createPluginMethodWrapper("removeListener");
+    const addListenerNative = (eventName, callback) => {
+      const call = addListener({ eventName }, callback);
+      const remove = async () => {
+        const callbackId = await call;
+        removeListener({
+          eventName,
+          callbackId
+        }, callback);
+      };
+      const p = new Promise((resolve) => call.then(() => resolve({ remove })));
+      p.remove = async () => {
+        console.warn(`Using addListener() without 'await' is deprecated.`);
+        await remove();
+      };
+      return p;
+    };
+    const proxy = new Proxy({}, {
+      get(_, prop) {
+        switch (prop) {
+          case "$$typeof":
+            return void 0;
+          case "toJSON":
+            return () => ({});
+          case "addListener":
+            return pluginHeader ? addListenerNative : addListener;
+          case "removeListener":
+            return removeListener;
+          default:
+            return createPluginMethodWrapper(prop);
+        }
+      }
+    });
+    Plugins[pluginName] = proxy;
+    registeredPlugins.set(pluginName, {
+      name: pluginName,
+      proxy,
+      platforms: /* @__PURE__ */ new Set([...Object.keys(jsImplementations), ...pluginHeader ? [platform] : []])
+    });
+    return proxy;
+  };
+  if (!cap.convertFileSrc) {
+    cap.convertFileSrc = (filePath) => filePath;
+  }
+  cap.getPlatform = getPlatform;
+  cap.handleError = handleError;
+  cap.isNativePlatform = isNativePlatform;
+  cap.isPluginAvailable = isPluginAvailable;
+  cap.registerPlugin = registerPlugin2;
+  cap.Exception = CapacitorException;
+  cap.DEBUG = !!cap.DEBUG;
+  cap.isLoggingEnabled = !!cap.isLoggingEnabled;
+  return cap;
+};
+const initCapacitorGlobal = (win) => win.Capacitor = createCapacitor(win);
+const Capacitor = /* @__PURE__ */ initCapacitorGlobal(typeof globalThis !== "undefined" ? globalThis : typeof self !== "undefined" ? self : typeof window !== "undefined" ? window : typeof global !== "undefined" ? global : {});
+const registerPlugin = Capacitor.registerPlugin;
+class WebPlugin {
+  constructor() {
+    this.listeners = {};
+    this.retainedEventArguments = {};
+    this.windowListeners = {};
+  }
+  addListener(eventName, listenerFunc) {
+    let firstListener = false;
+    const listeners = this.listeners[eventName];
+    if (!listeners) {
+      this.listeners[eventName] = [];
+      firstListener = true;
+    }
+    this.listeners[eventName].push(listenerFunc);
+    const windowListener = this.windowListeners[eventName];
+    if (windowListener && !windowListener.registered) {
+      this.addWindowListener(windowListener);
+    }
+    if (firstListener) {
+      this.sendRetainedArgumentsForEvent(eventName);
+    }
+    const remove = async () => this.removeListener(eventName, listenerFunc);
+    const p = Promise.resolve({ remove });
+    return p;
+  }
+  async removeAllListeners() {
+    this.listeners = {};
+    for (const listener in this.windowListeners) {
+      this.removeWindowListener(this.windowListeners[listener]);
+    }
+    this.windowListeners = {};
+  }
+  notifyListeners(eventName, data, retainUntilConsumed) {
+    const listeners = this.listeners[eventName];
+    if (!listeners) {
+      if (retainUntilConsumed) {
+        let args = this.retainedEventArguments[eventName];
+        if (!args) {
+          args = [];
+        }
+        args.push(data);
+        this.retainedEventArguments[eventName] = args;
+      }
+      return;
+    }
+    listeners.forEach((listener) => listener(data));
+  }
+  hasListeners(eventName) {
+    var _a;
+    return !!((_a = this.listeners[eventName]) === null || _a === void 0 ? void 0 : _a.length);
+  }
+  registerWindowListener(windowEventName, pluginEventName) {
+    this.windowListeners[pluginEventName] = {
+      registered: false,
+      windowEventName,
+      pluginEventName,
+      handler: (event) => {
+        this.notifyListeners(pluginEventName, event);
+      }
+    };
+  }
+  unimplemented(msg = "not implemented") {
+    return new Capacitor.Exception(msg, ExceptionCode.Unimplemented);
+  }
+  unavailable(msg = "not available") {
+    return new Capacitor.Exception(msg, ExceptionCode.Unavailable);
+  }
+  async removeListener(eventName, listenerFunc) {
+    const listeners = this.listeners[eventName];
+    if (!listeners) {
+      return;
+    }
+    const index = listeners.indexOf(listenerFunc);
+    this.listeners[eventName].splice(index, 1);
+    if (!this.listeners[eventName].length) {
+      this.removeWindowListener(this.windowListeners[eventName]);
+    }
+  }
+  addWindowListener(handle) {
+    window.addEventListener(handle.windowEventName, handle.handler);
+    handle.registered = true;
+  }
+  removeWindowListener(handle) {
+    if (!handle) {
+      return;
+    }
+    window.removeEventListener(handle.windowEventName, handle.handler);
+    handle.registered = false;
+  }
+  sendRetainedArgumentsForEvent(eventName) {
+    const args = this.retainedEventArguments[eventName];
+    if (!args) {
+      return;
+    }
+    delete this.retainedEventArguments[eventName];
+    args.forEach((arg) => {
+      this.notifyListeners(eventName, arg);
+    });
+  }
+}
+const encode = (str) => encodeURIComponent(str).replace(/%(2[346B]|5E|60|7C)/g, decodeURIComponent).replace(/[()]/g, escape);
+const decode = (str) => str.replace(/(%[\dA-F]{2})+/gi, decodeURIComponent);
+class CapacitorCookiesPluginWeb extends WebPlugin {
+  async getCookies() {
+    const cookies = document.cookie;
+    const cookieMap = {};
+    cookies.split(";").forEach((cookie) => {
+      if (cookie.length <= 0)
+        return;
+      let [key, value] = cookie.replace(/=/, "CAP_COOKIE").split("CAP_COOKIE");
+      key = decode(key).trim();
+      value = decode(value).trim();
+      cookieMap[key] = value;
+    });
+    return cookieMap;
+  }
+  async setCookie(options) {
+    try {
+      const encodedKey = encode(options.key);
+      const encodedValue = encode(options.value);
+      const expires = options.expires ? `; expires=${options.expires.replace("expires=", "")}` : "";
+      const path = (options.path || "/").replace("path=", "");
+      const domain = options.url != null && options.url.length > 0 ? `domain=${options.url}` : "";
+      document.cookie = `${encodedKey}=${encodedValue || ""}${expires}; path=${path}; ${domain};`;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+  async deleteCookie(options) {
+    try {
+      document.cookie = `${options.key}=; Max-Age=0`;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+  async clearCookies() {
+    try {
+      const cookies = document.cookie.split(";") || [];
+      for (const cookie of cookies) {
+        document.cookie = cookie.replace(/^ +/, "").replace(/=.*/, `=;expires=${(/* @__PURE__ */ new Date()).toUTCString()};path=/`);
+      }
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+  async clearAllCookies() {
+    try {
+      await this.clearCookies();
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+}
+registerPlugin("CapacitorCookies", {
+  web: () => new CapacitorCookiesPluginWeb()
+});
+const readBlobAsBase64 = async (blob) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const base64String = reader.result;
+    resolve(base64String.indexOf(",") >= 0 ? base64String.split(",")[1] : base64String);
+  };
+  reader.onerror = (error) => reject(error);
+  reader.readAsDataURL(blob);
+});
+const normalizeHttpHeaders = (headers = {}) => {
+  const originalKeys = Object.keys(headers);
+  const loweredKeys = Object.keys(headers).map((k) => k.toLocaleLowerCase());
+  const normalized = loweredKeys.reduce((acc, key, index) => {
+    acc[key] = headers[originalKeys[index]];
+    return acc;
+  }, {});
+  return normalized;
+};
+const buildUrlParams = (params, shouldEncode = true) => {
+  if (!params)
+    return null;
+  const output = Object.entries(params).reduce((accumulator, entry) => {
+    const [key, value] = entry;
+    let encodedValue;
+    let item;
+    if (Array.isArray(value)) {
+      item = "";
+      value.forEach((str) => {
+        encodedValue = shouldEncode ? encodeURIComponent(str) : str;
+        item += `${key}=${encodedValue}&`;
+      });
+      item.slice(0, -1);
+    } else {
+      encodedValue = shouldEncode ? encodeURIComponent(value) : value;
+      item = `${key}=${encodedValue}`;
+    }
+    return `${accumulator}&${item}`;
+  }, "");
+  return output.substr(1);
+};
+const buildRequestInit = (options, extra = {}) => {
+  const output = Object.assign({ method: options.method || "GET", headers: options.headers }, extra);
+  const headers = normalizeHttpHeaders(options.headers);
+  const type = headers["content-type"] || "";
+  if (typeof options.data === "string") {
+    output.body = options.data;
+  } else if (type.includes("application/x-www-form-urlencoded")) {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(options.data || {})) {
+      params.set(key, value);
+    }
+    output.body = params.toString();
+  } else if (type.includes("multipart/form-data") || options.data instanceof FormData) {
+    const form = new FormData();
+    if (options.data instanceof FormData) {
+      options.data.forEach((value, key) => {
+        form.append(key, value);
+      });
+    } else {
+      for (const key of Object.keys(options.data)) {
+        form.append(key, options.data[key]);
+      }
+    }
+    output.body = form;
+    const headers2 = new Headers(output.headers);
+    headers2.delete("content-type");
+    output.headers = headers2;
+  } else if (type.includes("application/json") || typeof options.data === "object") {
+    output.body = JSON.stringify(options.data);
+  }
+  return output;
+};
+class CapacitorHttpPluginWeb extends WebPlugin {
+  /**
+   * Perform an Http request given a set of options
+   * @param options Options to build the HTTP request
+   */
+  async request(options) {
+    const requestInit = buildRequestInit(options, options.webFetchExtra);
+    const urlParams = buildUrlParams(options.params, options.shouldEncodeUrlParams);
+    const url = urlParams ? `${options.url}?${urlParams}` : options.url;
+    const response = await fetch(url, requestInit);
+    const contentType = response.headers.get("content-type") || "";
+    let { responseType = "text" } = response.ok ? options : {};
+    if (contentType.includes("application/json")) {
+      responseType = "json";
+    }
+    let data;
+    let blob;
+    switch (responseType) {
+      case "arraybuffer":
+      case "blob":
+        blob = await response.blob();
+        data = await readBlobAsBase64(blob);
+        break;
+      case "json":
+        data = await response.json();
+        break;
+      case "document":
+      case "text":
+      default:
+        data = await response.text();
+    }
+    const headers = {};
+    response.headers.forEach((value, key) => {
+      headers[key] = value;
+    });
+    return {
+      data,
+      headers,
+      status: response.status,
+      url: response.url
+    };
+  }
+  /**
+   * Perform an Http GET request given a set of options
+   * @param options Options to build the HTTP request
+   */
+  async get(options) {
+    return this.request(Object.assign(Object.assign({}, options), { method: "GET" }));
+  }
+  /**
+   * Perform an Http POST request given a set of options
+   * @param options Options to build the HTTP request
+   */
+  async post(options) {
+    return this.request(Object.assign(Object.assign({}, options), { method: "POST" }));
+  }
+  /**
+   * Perform an Http PUT request given a set of options
+   * @param options Options to build the HTTP request
+   */
+  async put(options) {
+    return this.request(Object.assign(Object.assign({}, options), { method: "PUT" }));
+  }
+  /**
+   * Perform an Http PATCH request given a set of options
+   * @param options Options to build the HTTP request
+   */
+  async patch(options) {
+    return this.request(Object.assign(Object.assign({}, options), { method: "PATCH" }));
+  }
+  /**
+   * Perform an Http DELETE request given a set of options
+   * @param options Options to build the HTTP request
+   */
+  async delete(options) {
+    return this.request(Object.assign(Object.assign({}, options), { method: "DELETE" }));
+  }
+}
+registerPlugin("CapacitorHttp", {
+  web: () => new CapacitorHttpPluginWeb()
+});
+const DayboardWidget = registerPlugin("DayboardWidget");
+function isAndroidWidgetAvailable() {
+  try {
+    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
+  } catch {
+    return false;
+  }
+}
+async function pushWidgetSnapshot(snapshot) {
+  if (!isAndroidWidgetAvailable()) return false;
+  try {
+    await DayboardWidget.updateSnapshot({
+      payload: JSON.stringify(snapshot)
+    });
+    return true;
+  } catch (err) {
+    console.warn("Android widget snapshot sync failed:", err);
+    return false;
+  }
+}
+async function clearAndroidWidgetSnapshot() {
+  if (!isAndroidWidgetAvailable()) return false;
+  try {
+    await DayboardWidget.clearSnapshot();
+    return true;
+  } catch (err) {
+    console.warn("Android widget clear failed:", err);
+    return false;
+  }
+}
+async function consumeAndroidWidgetActions({ includeCompletions = true } = {}) {
+  if (!isAndroidWidgetAvailable()) {
+    return { pendingCompletions: [], launchAction: null };
+  }
+  try {
+    const res = await DayboardWidget.consumePendingActions({
+      includeCompletions: Boolean(includeCompletions)
+    });
+    return {
+      pendingCompletions: Array.isArray(res == null ? void 0 : res.pendingCompletions) ? res.pendingCompletions : [],
+      launchAction: (res == null ? void 0 : res.launchAction) || null
+    };
+  } catch (err) {
+    console.warn("Android widget pending actions read failed:", err);
+    return { pendingCompletions: [], launchAction: null };
+  }
+}
+function subscribeToAndroidWidgetEvents(onEvent) {
+  if (!isAndroidWidgetAvailable() || typeof onEvent !== "function") {
+    return () => {
+    };
+  }
+  let removed = false;
+  let handle = null;
+  DayboardWidget.addListener("widgetEvent", (payload) => {
+    if (!removed) onEvent(payload);
+  }).then((listenerHandle) => {
+    if (removed) {
+      listenerHandle.remove();
+    } else {
+      handle = listenerHandle;
+    }
+  }).catch((err) => {
+    console.warn("Android widget listener registration failed:", err);
+  });
+  return () => {
+    removed = true;
+    if (handle) {
+      handle.remove().catch(() => {
+      });
+    }
+  };
+}
+async function triggerNativeVibration(durationMs) {
+  if (!isAndroidWidgetAvailable()) return false;
+  try {
+    await DayboardWidget.vibrate({ durationMs: Math.max(0, Math.round(Number(durationMs) || 0)) });
+    return true;
+  } catch (err) {
+    console.warn("Android native vibration failed:", err);
+    return false;
+  }
+}
+async function stopNativeVibration() {
+  if (!isAndroidWidgetAvailable()) return false;
+  try {
+    await DayboardWidget.stopVibrate();
+    return true;
+  } catch {
+    return false;
+  }
+}
 const REST_PRESETS_SEC = [60, 90, 120, 180];
+const REST_CUE_STORAGE_KEY = "dayboard_rest_cue_prefs_v1";
+const SOUND_DURATION_OPTIONS = [
+  { label: "Off", sec: 0 },
+  { label: "0.5s", sec: 0.5 },
+  { label: "1.5s", sec: 1.5 },
+  { label: "3s", sec: 3 },
+  { label: "5s", sec: 5 }
+];
+const VIBRATION_DURATION_OPTIONS = [
+  { label: "Off", sec: 0 },
+  { label: "0.5s", sec: 0.5 },
+  { label: "1s", sec: 1 },
+  { label: "2s", sec: 2 },
+  { label: "3s", sec: 3 },
+  { label: "5s", sec: 5 }
+];
+const DEFAULT_REST_CUE_PREFS = {
+  soundDurationSec: 1.5,
+  vibrationDurationSec: 1.5
+};
+const clampCueSeconds = (value, fallback) => {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, Math.min(10, Math.round(num * 10) / 10));
+};
+const loadRestCuePrefs = () => {
+  try {
+    const raw = localStorage.getItem(REST_CUE_STORAGE_KEY);
+    if (!raw) return DEFAULT_REST_CUE_PREFS;
+    const parsed = JSON.parse(raw);
+    return {
+      soundDurationSec: clampCueSeconds(parsed == null ? void 0 : parsed.soundDurationSec, DEFAULT_REST_CUE_PREFS.soundDurationSec),
+      vibrationDurationSec: clampCueSeconds(
+        parsed == null ? void 0 : parsed.vibrationDurationSec,
+        DEFAULT_REST_CUE_PREFS.vibrationDurationSec
+      )
+    };
+  } catch {
+    return DEFAULT_REST_CUE_PREFS;
+  }
+};
+const saveRestCuePrefs = (prefs) => {
+  try {
+    localStorage.setItem(REST_CUE_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+  }
+};
 const formatTimer = (totalSeconds) => {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const mins = Math.floor(safe / 60);
@@ -4756,36 +5388,128 @@ const formatSetsSummary = (setsData = []) => {
   if (!Array.isArray(setsData) || setsData.length === 0) return "";
   return setsData.map((s, idx) => `S${idx + 1}: ${s.weight ? `${s.weight}kg×` : ""}${s.reps}r`).join(" · ");
 };
-const playRestCompleteCue = () => {
-  try {
-    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-      navigator.vibrate([180, 90, 180]);
+const buildWebVibrationPattern = (durationMs) => {
+  const safeMs = Math.max(0, Math.round(durationMs));
+  if (safeMs <= 0) return [];
+  if (safeMs <= 500) return [safeMs];
+  const pattern = [];
+  let remaining = safeMs;
+  while (remaining > 0) {
+    const onMs = Math.min(320, remaining);
+    pattern.push(onMs);
+    remaining -= onMs;
+    if (remaining > 0) {
+      const offMs = Math.min(140, remaining);
+      pattern.push(offMs);
+      remaining -= offMs;
     }
-  } catch {
   }
+  return pattern;
+};
+let activeCueAudioCtx = null;
+let activeCueCleanupTimer = null;
+const unlockRestAudio = () => {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const beep = (startOffset, freq) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(1e-3, ctx.currentTime + startOffset);
-      gain.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + startOffset + 0.02);
-      gain.gain.exponentialRampToValueAtTime(1e-3, ctx.currentTime + startOffset + 0.22);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(ctx.currentTime + startOffset);
-      osc.stop(ctx.currentTime + startOffset + 0.24);
-    };
-    beep(0, 660);
-    beep(0.24, 880);
-    window.setTimeout(() => ctx.close().catch(() => {
-    }), 700);
+    if (!activeCueAudioCtx || activeCueAudioCtx.state === "closed") {
+      activeCueAudioCtx = new AudioCtx();
+    }
+    if (activeCueAudioCtx.state === "suspended") {
+      activeCueAudioCtx.resume().catch(() => {
+      });
+    }
   } catch {
   }
+};
+const stopRestCompleteCue = () => {
+  if (activeCueCleanupTimer) {
+    window.clearTimeout(activeCueCleanupTimer);
+    activeCueCleanupTimer = null;
+  }
+  if (activeCueAudioCtx && activeCueAudioCtx.state !== "closed") {
+    activeCueAudioCtx.close().catch(() => {
+    });
+    activeCueAudioCtx = null;
+  }
+  stopNativeVibration();
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate(0);
+    }
+  } catch {
+  }
+};
+const playRestCompleteCue = (prefs = DEFAULT_REST_CUE_PREFS, onDone = null) => {
+  stopRestCompleteCue();
+  const soundSec = clampCueSeconds(prefs == null ? void 0 : prefs.soundDurationSec, DEFAULT_REST_CUE_PREFS.soundDurationSec);
+  const vibSec = clampCueSeconds(
+    prefs == null ? void 0 : prefs.vibrationDurationSec,
+    DEFAULT_REST_CUE_PREFS.vibrationDurationSec
+  );
+  if (vibSec > 0) {
+    const vibMs = Math.round(vibSec * 1e3);
+    if (isAndroidWidgetAvailable()) {
+      triggerNativeVibration(vibMs);
+    } else {
+      try {
+        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+          navigator.vibrate(buildWebVibrationPattern(vibMs));
+        }
+      } catch {
+      }
+    }
+  }
+  if (soundSec > 0) {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        activeCueAudioCtx = ctx;
+        if (ctx.state === "suspended") {
+          ctx.resume().catch(() => {
+          });
+        }
+        const scheduleTone = (startOffset, toneDur, freq) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(1e-3, ctx.currentTime + startOffset);
+          gain.gain.exponentialRampToValueAtTime(0.16, ctx.currentTime + startOffset + 0.02);
+          gain.gain.exponentialRampToValueAtTime(
+            1e-3,
+            ctx.currentTime + startOffset + Math.max(0.08, toneDur)
+          );
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + startOffset);
+          osc.stop(ctx.currentTime + startOffset + Math.max(0.1, toneDur + 0.02));
+        };
+        let cursor = 0;
+        let step = 0;
+        while (cursor < soundSec) {
+          const remaining = soundSec - cursor;
+          const noteDur = Math.min(0.22, remaining);
+          const freq = step % 2 === 0 ? 660 : 880;
+          scheduleTone(cursor, noteDur, freq);
+          cursor += step % 2 === 0 ? 0.24 : 0.42;
+          step += 1;
+        }
+      }
+    } catch {
+    }
+  }
+  const totalWaitMs = Math.max(soundSec, vibSec) * 1e3 + 250;
+  activeCueCleanupTimer = window.setTimeout(() => {
+    if (activeCueAudioCtx && activeCueAudioCtx.state !== "closed") {
+      activeCueAudioCtx.close().catch(() => {
+      });
+      activeCueAudioCtx = null;
+    }
+    activeCueCleanupTimer = null;
+    if (typeof onDone === "function") onDone();
+  }, totalWaitMs);
 };
 const WorkoutMetricChart = ({ data, metric, title, unitLabel, tooltipSuffix, color }) => {
   const width = 600;
@@ -5111,9 +5835,23 @@ function WorkoutLogModal({
   const [restRemaining, setRestRemaining] = reactExports.useState(0);
   const [restRunning, setRestRunning] = reactExports.useState(false);
   const [restCompleted, setRestCompleted] = reactExports.useState(false);
+  const [restCuePrefs, setRestCuePrefs] = reactExports.useState(loadRestCuePrefs);
+  const [showCueSettings, setShowCueSettings] = reactExports.useState(false);
+  const [isTestingCue, setIsTestingCue] = reactExports.useState(false);
   const timerRef = reactExports.useRef(null);
+  const restCuePrefsRef = reactExports.useRef(restCuePrefs);
+  restCuePrefsRef.current = restCuePrefs;
+  const updateRestCuePrefs = (patch) => {
+    setRestCuePrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveRestCuePrefs(next);
+      return next;
+    });
+  };
   reactExports.useEffect(() => {
     if (!task) {
+      stopRestCompleteCue();
+      setIsTestingCue(false);
       setRestRunning(false);
       setRestRemaining(0);
       setRestCompleted(false);
@@ -5123,6 +5861,7 @@ function WorkoutLogModal({
     const anyW = workoutSets.some((s) => String(s.weight ?? "").trim() !== "");
     setShowAddedWeight(!bw || anyW);
   }, [task == null ? void 0 : task.id, isEditing]);
+  reactExports.useEffect(() => () => stopRestCompleteCue(), []);
   const restRemainingRef = reactExports.useRef(restRemaining);
   restRemainingRef.current = restRemaining;
   reactExports.useEffect(() => {
@@ -5138,7 +5877,7 @@ function WorkoutLogModal({
         setRestRemaining(0);
         setRestRunning(false);
         setRestCompleted(true);
-        playRestCompleteCue();
+        playRestCompleteCue(restCuePrefsRef.current);
         return;
       }
       setRestRemaining(left);
@@ -5154,15 +5893,30 @@ function WorkoutLogModal({
     };
   }, [restRunning]);
   const startRestTimer = (seconds) => {
+    stopRestCompleteCue();
+    setIsTestingCue(false);
+    unlockRestAudio();
     setRestDuration(seconds);
     setRestRemaining(seconds);
     setRestCompleted(false);
     setRestRunning(true);
   };
   const resetRestTimer = () => {
+    stopRestCompleteCue();
+    setIsTestingCue(false);
     setRestRunning(false);
     setRestRemaining(0);
     setRestCompleted(false);
+  };
+  const handleToggleTestCue = () => {
+    if (isTestingCue) {
+      stopRestCompleteCue();
+      setIsTestingCue(false);
+      return;
+    }
+    unlockRestAudio();
+    setIsTestingCue(true);
+    playRestCompleteCue(restCuePrefs, () => setIsTestingCue(false));
   };
   const handleAddSet = () => {
     const prev = workoutSets[workoutSets.length - 1];
@@ -5259,7 +6013,25 @@ function WorkoutLogModal({
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-4 rounded-2xl border border-line bg-mist/45 px-3.5 py-2.5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 flex-wrap", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-[10.5px] font-bold uppercase tracking-wider text-ink-soft", children: "⏱ Rest Timer" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-[10.5px] font-bold uppercase tracking-wider text-ink-soft", children: "⏱ Rest Timer" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => setShowCueSettings((prev) => !prev),
+                  className: `rounded-lg px-2 py-0.5 text-[10px] font-mono font-semibold border transition cursor-pointer ${showCueSettings ? "bg-teal-soft text-teal-dark border-teal/35" : "bg-paper text-ink-soft border-line hover:text-ink"}`,
+                  title: "Configure rest completion sound & vibration duration",
+                  children: [
+                    "🔔 ",
+                    restCuePrefs.soundDurationSec === 0 ? "Mute" : `${restCuePrefs.soundDurationSec}s`,
+                    " · 📳",
+                    " ",
+                    restCuePrefs.vibrationDurationSec === 0 ? "Off" : `${restCuePrefs.vibrationDurationSec}s`
+                  ]
+                }
+              )
+            ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1", children: REST_PRESETS_SEC.map((sec) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
               "button",
               {
@@ -5273,6 +6045,44 @@ function WorkoutLogModal({
               },
               sec
             )) })
+          ] }),
+          showCueSettings && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2.5 pt-2.5 border-t border-line/70 flex flex-col gap-2", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 flex-wrap", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] font-semibold text-ink-soft", children: "Sound duration" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1 flex-wrap", children: SOUND_DURATION_OPTIONS.map((opt) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => updateRestCuePrefs({ soundDurationSec: opt.sec }),
+                  className: `rounded-lg px-2 py-0.5 text-[10.5px] font-mono font-semibold border transition ${restCuePrefs.soundDurationSec === opt.sec ? "bg-teal text-white border-teal" : "bg-paper text-ink-soft border-line hover:border-teal/40"}`,
+                  children: opt.label
+                },
+                opt.sec
+              )) })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 flex-wrap", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] font-semibold text-ink-soft", children: "Vibration duration" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1 flex-wrap", children: VIBRATION_DURATION_OPTIONS.map((opt) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => updateRestCuePrefs({ vibrationDurationSec: opt.sec }),
+                  className: `rounded-lg px-2 py-0.5 text-[10.5px] font-mono font-semibold border transition ${restCuePrefs.vibrationDurationSec === opt.sec ? "bg-teal text-white border-teal" : "bg-paper text-ink-soft border-line hover:border-teal/40"}`,
+                  children: opt.label
+                },
+                opt.sec
+              )) })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center justify-end pt-0.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                onClick: handleToggleTestCue,
+                disabled: !isTestingCue && restCuePrefs.soundDurationSec === 0 && restCuePrefs.vibrationDurationSec === 0,
+                className: "rounded-lg bg-paper border border-teal/35 px-2.5 py-1 text-[10.5px] font-semibold text-teal-dark hover:bg-teal hover:text-white transition disabled:opacity-40",
+                children: isTestingCue ? "Stop preview" : "Test alert"
+              }
+            ) })
           ] }),
           (restRemaining > 0 || restCompleted) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2.5 pt-2 border-t border-line/70", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 mb-1.5", children: [
@@ -7771,556 +8581,6 @@ function useNetworkStatus() {
   }, []);
   return isOnline;
 }
-/*! Capacitor: https://capacitorjs.com/ - MIT License */
-var ExceptionCode;
-(function(ExceptionCode2) {
-  ExceptionCode2["Unimplemented"] = "UNIMPLEMENTED";
-  ExceptionCode2["Unavailable"] = "UNAVAILABLE";
-})(ExceptionCode || (ExceptionCode = {}));
-class CapacitorException extends Error {
-  constructor(message, code, data) {
-    super(message);
-    this.message = message;
-    this.code = code;
-    this.data = data;
-  }
-}
-const getPlatformId = (win) => {
-  var _a, _b;
-  if (win === null || win === void 0 ? void 0 : win.androidBridge) {
-    return "android";
-  } else if ((_b = (_a = win === null || win === void 0 ? void 0 : win.webkit) === null || _a === void 0 ? void 0 : _a.messageHandlers) === null || _b === void 0 ? void 0 : _b.bridge) {
-    return "ios";
-  } else {
-    return "web";
-  }
-};
-const createCapacitor = (win) => {
-  const capCustomPlatform = win.CapacitorCustomPlatform || null;
-  const cap = win.Capacitor || {};
-  const Plugins = cap.Plugins = cap.Plugins || {};
-  const getPlatform = () => {
-    return capCustomPlatform !== null ? capCustomPlatform.name : getPlatformId(win);
-  };
-  const isNativePlatform = () => getPlatform() !== "web";
-  const isPluginAvailable = (pluginName) => {
-    const plugin = registeredPlugins.get(pluginName);
-    if (plugin === null || plugin === void 0 ? void 0 : plugin.platforms.has(getPlatform())) {
-      return true;
-    }
-    if (getPluginHeader(pluginName)) {
-      return true;
-    }
-    return false;
-  };
-  const getPluginHeader = (pluginName) => {
-    var _a;
-    return (_a = cap.PluginHeaders) === null || _a === void 0 ? void 0 : _a.find((h) => h.name === pluginName);
-  };
-  const handleError = (err) => win.console.error(err);
-  const registeredPlugins = /* @__PURE__ */ new Map();
-  const registerPlugin2 = (pluginName, jsImplementations = {}) => {
-    const registeredPlugin = registeredPlugins.get(pluginName);
-    if (registeredPlugin) {
-      console.warn(`Capacitor plugin "${pluginName}" already registered. Cannot register plugins twice.`);
-      return registeredPlugin.proxy;
-    }
-    const platform = getPlatform();
-    const pluginHeader = getPluginHeader(pluginName);
-    let jsImplementation;
-    const loadPluginImplementation = async () => {
-      if (!jsImplementation && platform in jsImplementations) {
-        jsImplementation = typeof jsImplementations[platform] === "function" ? jsImplementation = await jsImplementations[platform]() : jsImplementation = jsImplementations[platform];
-      } else if (capCustomPlatform !== null && !jsImplementation && "web" in jsImplementations) {
-        jsImplementation = typeof jsImplementations["web"] === "function" ? jsImplementation = await jsImplementations["web"]() : jsImplementation = jsImplementations["web"];
-      }
-      return jsImplementation;
-    };
-    const createPluginMethod = (impl, prop) => {
-      var _a, _b;
-      if (pluginHeader) {
-        const methodHeader = pluginHeader === null || pluginHeader === void 0 ? void 0 : pluginHeader.methods.find((m) => prop === m.name);
-        if (methodHeader) {
-          if (methodHeader.rtype === "promise") {
-            return (options) => cap.nativePromise(pluginName, prop.toString(), options);
-          } else {
-            return (options, callback) => cap.nativeCallback(pluginName, prop.toString(), options, callback);
-          }
-        } else if (impl) {
-          return (_a = impl[prop]) === null || _a === void 0 ? void 0 : _a.bind(impl);
-        }
-      } else if (impl) {
-        return (_b = impl[prop]) === null || _b === void 0 ? void 0 : _b.bind(impl);
-      } else {
-        throw new CapacitorException(`"${pluginName}" plugin is not implemented on ${platform}`, ExceptionCode.Unimplemented);
-      }
-    };
-    const createPluginMethodWrapper = (prop) => {
-      let remove;
-      const wrapper = (...args) => {
-        const p = loadPluginImplementation().then((impl) => {
-          const fn = createPluginMethod(impl, prop);
-          if (fn) {
-            const p2 = fn(...args);
-            remove = p2 === null || p2 === void 0 ? void 0 : p2.remove;
-            return p2;
-          } else {
-            throw new CapacitorException(`"${pluginName}.${prop}()" is not implemented on ${platform}`, ExceptionCode.Unimplemented);
-          }
-        });
-        if (prop === "addListener") {
-          p.remove = async () => remove();
-        }
-        return p;
-      };
-      wrapper.toString = () => `${prop.toString()}() { [capacitor code] }`;
-      Object.defineProperty(wrapper, "name", {
-        value: prop,
-        writable: false,
-        configurable: false
-      });
-      return wrapper;
-    };
-    const addListener = createPluginMethodWrapper("addListener");
-    const removeListener = createPluginMethodWrapper("removeListener");
-    const addListenerNative = (eventName, callback) => {
-      const call = addListener({ eventName }, callback);
-      const remove = async () => {
-        const callbackId = await call;
-        removeListener({
-          eventName,
-          callbackId
-        }, callback);
-      };
-      const p = new Promise((resolve) => call.then(() => resolve({ remove })));
-      p.remove = async () => {
-        console.warn(`Using addListener() without 'await' is deprecated.`);
-        await remove();
-      };
-      return p;
-    };
-    const proxy = new Proxy({}, {
-      get(_, prop) {
-        switch (prop) {
-          case "$$typeof":
-            return void 0;
-          case "toJSON":
-            return () => ({});
-          case "addListener":
-            return pluginHeader ? addListenerNative : addListener;
-          case "removeListener":
-            return removeListener;
-          default:
-            return createPluginMethodWrapper(prop);
-        }
-      }
-    });
-    Plugins[pluginName] = proxy;
-    registeredPlugins.set(pluginName, {
-      name: pluginName,
-      proxy,
-      platforms: /* @__PURE__ */ new Set([...Object.keys(jsImplementations), ...pluginHeader ? [platform] : []])
-    });
-    return proxy;
-  };
-  if (!cap.convertFileSrc) {
-    cap.convertFileSrc = (filePath) => filePath;
-  }
-  cap.getPlatform = getPlatform;
-  cap.handleError = handleError;
-  cap.isNativePlatform = isNativePlatform;
-  cap.isPluginAvailable = isPluginAvailable;
-  cap.registerPlugin = registerPlugin2;
-  cap.Exception = CapacitorException;
-  cap.DEBUG = !!cap.DEBUG;
-  cap.isLoggingEnabled = !!cap.isLoggingEnabled;
-  return cap;
-};
-const initCapacitorGlobal = (win) => win.Capacitor = createCapacitor(win);
-const Capacitor = /* @__PURE__ */ initCapacitorGlobal(typeof globalThis !== "undefined" ? globalThis : typeof self !== "undefined" ? self : typeof window !== "undefined" ? window : typeof global !== "undefined" ? global : {});
-const registerPlugin = Capacitor.registerPlugin;
-class WebPlugin {
-  constructor() {
-    this.listeners = {};
-    this.retainedEventArguments = {};
-    this.windowListeners = {};
-  }
-  addListener(eventName, listenerFunc) {
-    let firstListener = false;
-    const listeners = this.listeners[eventName];
-    if (!listeners) {
-      this.listeners[eventName] = [];
-      firstListener = true;
-    }
-    this.listeners[eventName].push(listenerFunc);
-    const windowListener = this.windowListeners[eventName];
-    if (windowListener && !windowListener.registered) {
-      this.addWindowListener(windowListener);
-    }
-    if (firstListener) {
-      this.sendRetainedArgumentsForEvent(eventName);
-    }
-    const remove = async () => this.removeListener(eventName, listenerFunc);
-    const p = Promise.resolve({ remove });
-    return p;
-  }
-  async removeAllListeners() {
-    this.listeners = {};
-    for (const listener in this.windowListeners) {
-      this.removeWindowListener(this.windowListeners[listener]);
-    }
-    this.windowListeners = {};
-  }
-  notifyListeners(eventName, data, retainUntilConsumed) {
-    const listeners = this.listeners[eventName];
-    if (!listeners) {
-      if (retainUntilConsumed) {
-        let args = this.retainedEventArguments[eventName];
-        if (!args) {
-          args = [];
-        }
-        args.push(data);
-        this.retainedEventArguments[eventName] = args;
-      }
-      return;
-    }
-    listeners.forEach((listener) => listener(data));
-  }
-  hasListeners(eventName) {
-    var _a;
-    return !!((_a = this.listeners[eventName]) === null || _a === void 0 ? void 0 : _a.length);
-  }
-  registerWindowListener(windowEventName, pluginEventName) {
-    this.windowListeners[pluginEventName] = {
-      registered: false,
-      windowEventName,
-      pluginEventName,
-      handler: (event) => {
-        this.notifyListeners(pluginEventName, event);
-      }
-    };
-  }
-  unimplemented(msg = "not implemented") {
-    return new Capacitor.Exception(msg, ExceptionCode.Unimplemented);
-  }
-  unavailable(msg = "not available") {
-    return new Capacitor.Exception(msg, ExceptionCode.Unavailable);
-  }
-  async removeListener(eventName, listenerFunc) {
-    const listeners = this.listeners[eventName];
-    if (!listeners) {
-      return;
-    }
-    const index = listeners.indexOf(listenerFunc);
-    this.listeners[eventName].splice(index, 1);
-    if (!this.listeners[eventName].length) {
-      this.removeWindowListener(this.windowListeners[eventName]);
-    }
-  }
-  addWindowListener(handle) {
-    window.addEventListener(handle.windowEventName, handle.handler);
-    handle.registered = true;
-  }
-  removeWindowListener(handle) {
-    if (!handle) {
-      return;
-    }
-    window.removeEventListener(handle.windowEventName, handle.handler);
-    handle.registered = false;
-  }
-  sendRetainedArgumentsForEvent(eventName) {
-    const args = this.retainedEventArguments[eventName];
-    if (!args) {
-      return;
-    }
-    delete this.retainedEventArguments[eventName];
-    args.forEach((arg) => {
-      this.notifyListeners(eventName, arg);
-    });
-  }
-}
-const encode = (str) => encodeURIComponent(str).replace(/%(2[346B]|5E|60|7C)/g, decodeURIComponent).replace(/[()]/g, escape);
-const decode = (str) => str.replace(/(%[\dA-F]{2})+/gi, decodeURIComponent);
-class CapacitorCookiesPluginWeb extends WebPlugin {
-  async getCookies() {
-    const cookies = document.cookie;
-    const cookieMap = {};
-    cookies.split(";").forEach((cookie) => {
-      if (cookie.length <= 0)
-        return;
-      let [key, value] = cookie.replace(/=/, "CAP_COOKIE").split("CAP_COOKIE");
-      key = decode(key).trim();
-      value = decode(value).trim();
-      cookieMap[key] = value;
-    });
-    return cookieMap;
-  }
-  async setCookie(options) {
-    try {
-      const encodedKey = encode(options.key);
-      const encodedValue = encode(options.value);
-      const expires = options.expires ? `; expires=${options.expires.replace("expires=", "")}` : "";
-      const path = (options.path || "/").replace("path=", "");
-      const domain = options.url != null && options.url.length > 0 ? `domain=${options.url}` : "";
-      document.cookie = `${encodedKey}=${encodedValue || ""}${expires}; path=${path}; ${domain};`;
-    } catch (error) {
-      return Promise.reject(error);
-    }
-  }
-  async deleteCookie(options) {
-    try {
-      document.cookie = `${options.key}=; Max-Age=0`;
-    } catch (error) {
-      return Promise.reject(error);
-    }
-  }
-  async clearCookies() {
-    try {
-      const cookies = document.cookie.split(";") || [];
-      for (const cookie of cookies) {
-        document.cookie = cookie.replace(/^ +/, "").replace(/=.*/, `=;expires=${(/* @__PURE__ */ new Date()).toUTCString()};path=/`);
-      }
-    } catch (error) {
-      return Promise.reject(error);
-    }
-  }
-  async clearAllCookies() {
-    try {
-      await this.clearCookies();
-    } catch (error) {
-      return Promise.reject(error);
-    }
-  }
-}
-registerPlugin("CapacitorCookies", {
-  web: () => new CapacitorCookiesPluginWeb()
-});
-const readBlobAsBase64 = async (blob) => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => {
-    const base64String = reader.result;
-    resolve(base64String.indexOf(",") >= 0 ? base64String.split(",")[1] : base64String);
-  };
-  reader.onerror = (error) => reject(error);
-  reader.readAsDataURL(blob);
-});
-const normalizeHttpHeaders = (headers = {}) => {
-  const originalKeys = Object.keys(headers);
-  const loweredKeys = Object.keys(headers).map((k) => k.toLocaleLowerCase());
-  const normalized = loweredKeys.reduce((acc, key, index) => {
-    acc[key] = headers[originalKeys[index]];
-    return acc;
-  }, {});
-  return normalized;
-};
-const buildUrlParams = (params, shouldEncode = true) => {
-  if (!params)
-    return null;
-  const output = Object.entries(params).reduce((accumulator, entry) => {
-    const [key, value] = entry;
-    let encodedValue;
-    let item;
-    if (Array.isArray(value)) {
-      item = "";
-      value.forEach((str) => {
-        encodedValue = shouldEncode ? encodeURIComponent(str) : str;
-        item += `${key}=${encodedValue}&`;
-      });
-      item.slice(0, -1);
-    } else {
-      encodedValue = shouldEncode ? encodeURIComponent(value) : value;
-      item = `${key}=${encodedValue}`;
-    }
-    return `${accumulator}&${item}`;
-  }, "");
-  return output.substr(1);
-};
-const buildRequestInit = (options, extra = {}) => {
-  const output = Object.assign({ method: options.method || "GET", headers: options.headers }, extra);
-  const headers = normalizeHttpHeaders(options.headers);
-  const type = headers["content-type"] || "";
-  if (typeof options.data === "string") {
-    output.body = options.data;
-  } else if (type.includes("application/x-www-form-urlencoded")) {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(options.data || {})) {
-      params.set(key, value);
-    }
-    output.body = params.toString();
-  } else if (type.includes("multipart/form-data") || options.data instanceof FormData) {
-    const form = new FormData();
-    if (options.data instanceof FormData) {
-      options.data.forEach((value, key) => {
-        form.append(key, value);
-      });
-    } else {
-      for (const key of Object.keys(options.data)) {
-        form.append(key, options.data[key]);
-      }
-    }
-    output.body = form;
-    const headers2 = new Headers(output.headers);
-    headers2.delete("content-type");
-    output.headers = headers2;
-  } else if (type.includes("application/json") || typeof options.data === "object") {
-    output.body = JSON.stringify(options.data);
-  }
-  return output;
-};
-class CapacitorHttpPluginWeb extends WebPlugin {
-  /**
-   * Perform an Http request given a set of options
-   * @param options Options to build the HTTP request
-   */
-  async request(options) {
-    const requestInit = buildRequestInit(options, options.webFetchExtra);
-    const urlParams = buildUrlParams(options.params, options.shouldEncodeUrlParams);
-    const url = urlParams ? `${options.url}?${urlParams}` : options.url;
-    const response = await fetch(url, requestInit);
-    const contentType = response.headers.get("content-type") || "";
-    let { responseType = "text" } = response.ok ? options : {};
-    if (contentType.includes("application/json")) {
-      responseType = "json";
-    }
-    let data;
-    let blob;
-    switch (responseType) {
-      case "arraybuffer":
-      case "blob":
-        blob = await response.blob();
-        data = await readBlobAsBase64(blob);
-        break;
-      case "json":
-        data = await response.json();
-        break;
-      case "document":
-      case "text":
-      default:
-        data = await response.text();
-    }
-    const headers = {};
-    response.headers.forEach((value, key) => {
-      headers[key] = value;
-    });
-    return {
-      data,
-      headers,
-      status: response.status,
-      url: response.url
-    };
-  }
-  /**
-   * Perform an Http GET request given a set of options
-   * @param options Options to build the HTTP request
-   */
-  async get(options) {
-    return this.request(Object.assign(Object.assign({}, options), { method: "GET" }));
-  }
-  /**
-   * Perform an Http POST request given a set of options
-   * @param options Options to build the HTTP request
-   */
-  async post(options) {
-    return this.request(Object.assign(Object.assign({}, options), { method: "POST" }));
-  }
-  /**
-   * Perform an Http PUT request given a set of options
-   * @param options Options to build the HTTP request
-   */
-  async put(options) {
-    return this.request(Object.assign(Object.assign({}, options), { method: "PUT" }));
-  }
-  /**
-   * Perform an Http PATCH request given a set of options
-   * @param options Options to build the HTTP request
-   */
-  async patch(options) {
-    return this.request(Object.assign(Object.assign({}, options), { method: "PATCH" }));
-  }
-  /**
-   * Perform an Http DELETE request given a set of options
-   * @param options Options to build the HTTP request
-   */
-  async delete(options) {
-    return this.request(Object.assign(Object.assign({}, options), { method: "DELETE" }));
-  }
-}
-registerPlugin("CapacitorHttp", {
-  web: () => new CapacitorHttpPluginWeb()
-});
-const DayboardWidget = registerPlugin("DayboardWidget");
-function isAndroidWidgetAvailable() {
-  try {
-    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
-  } catch {
-    return false;
-  }
-}
-async function pushWidgetSnapshot(snapshot) {
-  if (!isAndroidWidgetAvailable()) return false;
-  try {
-    await DayboardWidget.updateSnapshot({
-      payload: JSON.stringify(snapshot)
-    });
-    return true;
-  } catch (err) {
-    console.warn("Android widget snapshot sync failed:", err);
-    return false;
-  }
-}
-async function clearAndroidWidgetSnapshot() {
-  if (!isAndroidWidgetAvailable()) return false;
-  try {
-    await DayboardWidget.clearSnapshot();
-    return true;
-  } catch (err) {
-    console.warn("Android widget clear failed:", err);
-    return false;
-  }
-}
-async function consumeAndroidWidgetActions({ includeCompletions = true } = {}) {
-  if (!isAndroidWidgetAvailable()) {
-    return { pendingCompletions: [], launchAction: null };
-  }
-  try {
-    const res = await DayboardWidget.consumePendingActions({
-      includeCompletions: Boolean(includeCompletions)
-    });
-    return {
-      pendingCompletions: Array.isArray(res == null ? void 0 : res.pendingCompletions) ? res.pendingCompletions : [],
-      launchAction: (res == null ? void 0 : res.launchAction) || null
-    };
-  } catch (err) {
-    console.warn("Android widget pending actions read failed:", err);
-    return { pendingCompletions: [], launchAction: null };
-  }
-}
-function subscribeToAndroidWidgetEvents(onEvent) {
-  if (!isAndroidWidgetAvailable() || typeof onEvent !== "function") {
-    return () => {
-    };
-  }
-  let removed = false;
-  let handle = null;
-  DayboardWidget.addListener("widgetEvent", (payload) => {
-    if (!removed) onEvent(payload);
-  }).then((listenerHandle) => {
-    if (removed) {
-      listenerHandle.remove();
-    } else {
-      handle = listenerHandle;
-    }
-  }).catch((err) => {
-    console.warn("Android widget listener registration failed:", err);
-  });
-  return () => {
-    removed = true;
-    if (handle) {
-      handle.remove().catch(() => {
-      });
-    }
-  };
-}
 const WIDGET_TABS = ["today", "work", "workout", "habit"];
 const MAX_TASKS_PER_TAB = 25;
 function isTaskActiveForWidgetTab(task, tabId, todayDate) {
@@ -8454,8 +8714,13 @@ function useAndroidWidgetSync({
       rewardsData
     ]
   );
+  const snapshotRef = reactExports.useRef(snapshot);
+  const drainedRef = reactExports.useRef(false);
   reactExports.useEffect(() => {
-    if (!user || !tasksLoaded || !isAndroidWidgetAvailable()) return;
+    snapshotRef.current = snapshot;
+  }, [snapshot]);
+  reactExports.useEffect(() => {
+    if (!user || !tasksLoaded || !drainedRef.current || !isAndroidWidgetAvailable()) return;
     const comparable = JSON.stringify({ ...snapshot, updatedAt: 0 });
     if (comparable === lastPayloadHashRef.current) return;
     lastPayloadHashRef.current = comparable;
@@ -8468,6 +8733,7 @@ function useAndroidWidgetSync({
       const { pendingCompletions, launchAction } = await consumeAndroidWidgetActions({
         includeCompletions: canConsumeCompletions
       });
+      let triggeredCompletion = false;
       if (canConsumeCompletions && pendingCompletions.length > 0 && typeof completeRef.current === "function") {
         const currentTasks = tasksRef.current || [];
         for (const taskId of pendingCompletions) {
@@ -8475,8 +8741,17 @@ function useAndroidWidgetSync({
             (t) => t.id === taskId && !t.isDeleted && t.column !== "completed"
           );
           if (match) {
+            triggeredCompletion = true;
             await completeRef.current(taskId);
           }
+        }
+      }
+      if (canConsumeCompletions) {
+        drainedRef.current = true;
+        if (!triggeredCompletion) {
+          const currentSnap = snapshotRef.current;
+          lastPayloadHashRef.current = JSON.stringify({ ...currentSnap, updatedAt: 0 });
+          pushWidgetSnapshot(currentSnap);
         }
       }
       if (launchAction && typeof launchRef.current === "function") {
@@ -8485,7 +8760,13 @@ function useAndroidWidgetSync({
     };
     drainPending();
     const onVisibility = () => {
-      if (!document.hidden) drainPending();
+      if (document.hidden) {
+        if (tasksLoadedRef.current && drainedRef.current) {
+          pushWidgetSnapshot(snapshotRef.current);
+        }
+      } else {
+        drainPending();
+      }
     };
     window.addEventListener("focus", drainPending);
     document.addEventListener("visibilitychange", onVisibility);
@@ -10167,14 +10448,14 @@ function ShortcutsHelpModal({ isOpen, onClose }) {
     }
   );
 }
-const AddTaskModal = reactExports.lazy(() => __vitePreload(() => import("./AddTaskModal-DKsumlyW.js"), true ? __vite__mapDeps([0,1,2]) : void 0));
-const TemplateManager = reactExports.lazy(() => __vitePreload(() => import("./TemplateManager-BS2p_dWN.js"), true ? __vite__mapDeps([3,1,2]) : void 0));
-const ExerciseManager = reactExports.lazy(() => __vitePreload(() => import("./ExerciseManager-DTIZStmx.js"), true ? __vite__mapDeps([4,1,2]) : void 0));
-const MedicineManager = reactExports.lazy(() => __vitePreload(() => import("./MedicineManager-CHARE01K.js"), true ? __vite__mapDeps([5,1,2]) : void 0));
-const RewardsDashboard = reactExports.lazy(() => __vitePreload(() => import("./RewardsDashboard-DrawcnIn.js"), true ? __vite__mapDeps([6,1,2]) : void 0));
-const LinksView = reactExports.lazy(() => __vitePreload(() => import("./LinksView-wPYBrf-Z.js"), true ? __vite__mapDeps([7,1,2]) : void 0));
-const WatchlistView = reactExports.lazy(() => __vitePreload(() => import("./WatchlistView-BZCKQ-I-.js"), true ? __vite__mapDeps([8,1,2]) : void 0));
-const AparReportModal = reactExports.lazy(() => __vitePreload(() => import("./AparReportModal-DIV8SXvn.js"), true ? __vite__mapDeps([9,1,2]) : void 0));
+const AddTaskModal = reactExports.lazy(() => __vitePreload(() => import("./AddTaskModal-BValxbGl.js"), true ? __vite__mapDeps([0,1,2]) : void 0));
+const TemplateManager = reactExports.lazy(() => __vitePreload(() => import("./TemplateManager-D4nscG1Z.js"), true ? __vite__mapDeps([3,1,2]) : void 0));
+const ExerciseManager = reactExports.lazy(() => __vitePreload(() => import("./ExerciseManager-CnH_MVv9.js"), true ? __vite__mapDeps([4,1,2]) : void 0));
+const MedicineManager = reactExports.lazy(() => __vitePreload(() => import("./MedicineManager-wxlV9Fi4.js"), true ? __vite__mapDeps([5,1,2]) : void 0));
+const RewardsDashboard = reactExports.lazy(() => __vitePreload(() => import("./RewardsDashboard-BgOaqLOm.js"), true ? __vite__mapDeps([6,1,2]) : void 0));
+const LinksView = reactExports.lazy(() => __vitePreload(() => import("./LinksView-Bz4nUxNL.js"), true ? __vite__mapDeps([7,1,2]) : void 0));
+const WatchlistView = reactExports.lazy(() => __vitePreload(() => import("./WatchlistView-CNX3h3In.js"), true ? __vite__mapDeps([8,1,2]) : void 0));
+const AparReportModal = reactExports.lazy(() => __vitePreload(() => import("./AparReportModal-CD0hJIhc.js"), true ? __vite__mapDeps([9,1,2]) : void 0));
 const COLUMN_META = {
   today: { title: "Today", icon: "☀️", Icon: Sun, themeColor: "#6C5CE7", pageBg: "bg-[#F7F6FF]" },
   work: { title: "Work", icon: "💼", Icon: Briefcase, themeColor: "#F2A93B", pageBg: "bg-[#FFFDF9]" },
@@ -10634,7 +10915,7 @@ Continue?`
   const handleExportExcel = async () => {
     try {
       const { exportBackupToExcel } = await __vitePreload(async () => {
-        const { exportBackupToExcel: exportBackupToExcel2 } = await import("./excelBackup-D0rOYCGi.js");
+        const { exportBackupToExcel: exportBackupToExcel2 } = await import("./excelBackup-CelgY3B7.js");
         return { exportBackupToExcel: exportBackupToExcel2 };
       }, true ? __vite__mapDeps([10,2,1]) : void 0);
       await exportBackupToExcel({
@@ -10658,7 +10939,7 @@ Continue?`
     if (!file) return;
     try {
       const { importBackupFromExcel } = await __vitePreload(async () => {
-        const { importBackupFromExcel: importBackupFromExcel2 } = await import("./excelBackup-D0rOYCGi.js");
+        const { importBackupFromExcel: importBackupFromExcel2 } = await import("./excelBackup-CelgY3B7.js");
         return { importBackupFromExcel: importBackupFromExcel2 };
       }, true ? __vite__mapDeps([10,2,1]) : void 0);
       const result = await importBackupFromExcel(
@@ -12742,22 +13023,27 @@ function App() {
   ] }) });
 }
 if ("serviceWorker" in navigator) {
-  const hadController = Boolean(navigator.serviceWorker.controller);
-  let reloaded = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (hadController && !reloaded) {
-      reloaded = true;
-      window.location.reload();
-    }
-  });
-  const checkForSwUpdate = () => {
-    navigator.serviceWorker.getRegistration().then((reg) => reg == null ? void 0 : reg.update()).catch(() => {
+  if (Capacitor.isNativePlatform()) {
+    navigator.serviceWorker.getRegistrations().then((regs) => Promise.all(regs.map((reg) => reg.unregister()))).catch(() => {
     });
-  };
-  window.addEventListener("focus", checkForSwUpdate);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") checkForSwUpdate();
-  });
+  } else {
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (hadController && !reloaded) {
+        reloaded = true;
+        window.location.reload();
+      }
+    });
+    const checkForSwUpdate = () => {
+      navigator.serviceWorker.getRegistration().then((reg) => reg == null ? void 0 : reg.update()).catch(() => {
+      });
+    };
+    window.addEventListener("focus", checkForSwUpdate);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") checkForSwUpdate();
+    });
+  }
 }
 client.createRoot(document.getElementById("root")).render(
   /* @__PURE__ */ jsxRuntimeExports.jsx(React.StrictMode, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(App, {}) })

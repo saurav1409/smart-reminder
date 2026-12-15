@@ -60,5 +60,12 @@ export function filterTasksBySearch(
     return rootText.includes(q) || subtaskMatch;
   });
 
-  return { tasks: matched, matchedSubtaskParentIds };
+  const openTasks = [];
+  const completedTasks = [];
+  matched.forEach((task) => {
+    if (task.column === 'completed') completedTasks.push(task);
+    else openTasks.push(task);
+  });
+
+  return { tasks: [...openTasks, ...completedTasks], matchedSubtaskParentIds };
 }

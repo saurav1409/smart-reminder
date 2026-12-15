@@ -159,9 +159,16 @@ export function useAndroidWidgetSync({
     ]
   );
 
+  const snapshotRef = useRef(snapshot);
+  const drainedRef = useRef(false);
+
+  useEffect(() => {
+    snapshotRef.current = snapshot;
+  }, [snapshot]);
+
   // Push live snapshot to Android widget whenever Dayboard data changes.
   useEffect(() => {
-    if (!user || !tasksLoaded || !isAndroidWidgetAvailable()) return;
+    if (!user || !tasksLoaded || !drainedRef.current || !isAndroidWidgetAvailable()) return;
     const comparable = JSON.stringify({ ...snapshot, updatedAt: 0 });
     if (comparable === lastPayloadHashRef.current) return;
     lastPayloadHashRef.current = comparable;
@@ -178,6 +185,7 @@ export function useAndroidWidgetSync({
         includeCompletions: canConsumeCompletions,
       });
 
+      let triggeredCompletion = false;
       if (canConsumeCompletions && pendingCompletions.length > 0 && typeof completeRef.current === 'function') {
         const currentTasks = tasksRef.current || [];
         for (const taskId of pendingCompletions) {
@@ -185,8 +193,19 @@ export function useAndroidWidgetSync({
             (t) => t.id === taskId && !t.isDeleted && t.column !== 'completed'
           );
           if (match) {
+            triggeredCompletion = true;
             await completeRef.current(taskId);
           }
+        }
+      }
+
+      if (canConsumeCompletions) {
+        drainedRef.current = true;
+        // Push immediately if no completion animation/write is currently in flight.
+        if (!triggeredCompletion) {
+          const currentSnap = snapshotRef.current;
+          lastPayloadHashRef.current = JSON.stringify({ ...currentSnap, updatedAt: 0 });
+          pushWidgetSnapshot(currentSnap);
         }
       }
 
@@ -198,7 +217,13 @@ export function useAndroidWidgetSync({
     drainPending();
 
     const onVisibility = () => {
-      if (!document.hidden) drainPending();
+      if (document.hidden) {
+        if (tasksLoadedRef.current && drainedRef.current) {
+          pushWidgetSnapshot(snapshotRef.current);
+        }
+      } else {
+        drainPending();
+      }
     };
     window.addEventListener('focus', drainPending);
     document.addEventListener('visibilitychange', onVisibility);

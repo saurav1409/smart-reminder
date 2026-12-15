@@ -1,7 +1,9 @@
 package com.dayboard.app.widget;
 
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.view.View;
 import android.widget.RemoteViews;
 import android.widget.RemoteViewsService;
@@ -114,21 +116,46 @@ public class DayboardWidgetService extends RemoteViewsService {
             rv.setImageViewResource(R.id.widget_item_bar, resolveBarDrawable(row));
 
             if (row.interactiveComplete) {
-                rv.setViewVisibility(R.id.widget_item_check, View.VISIBLE);
+                rv.setViewVisibility(R.id.widget_item_check_area, View.VISIBLE);
                 rv.setViewVisibility(R.id.widget_item_log_badge, View.GONE);
+
+                // Tapping the checkbox completes the task directly on the home screen.
+                Intent completeFillIn = new Intent();
+                completeFillIn.putExtra(DayboardWidgetProvider.EXTRA_TASK_ID, row.id);
+                completeFillIn.putExtra(DayboardWidgetProvider.EXTRA_TAB, row.column);
+                completeFillIn.putExtra(DayboardWidgetProvider.EXTRA_INTERACTIVE_COMPLETE, true);
+                rv.setOnClickFillInIntent(R.id.widget_item_check_area, completeFillIn);
+
+                // Tapping the task body opens Dayboard on this tab (bypasses Android 12+ BAL blocks).
+                bindOpenAppClick(rv, R.id.widget_item_content_area, row, 400 + position);
             } else {
-                rv.setViewVisibility(R.id.widget_item_check, View.GONE);
+                rv.setViewVisibility(R.id.widget_item_check_area, View.GONE);
                 rv.setViewVisibility(R.id.widget_item_log_badge, View.VISIBLE);
+
+                // Workout & Skills rows open Dayboard directly to log sets/hours.
+                bindOpenAppClick(rv, R.id.widget_item_root, row, 400 + position);
             }
 
-            // Fill-in intent merged with DayboardWidgetProvider's explicit PendingIntent template.
-            Intent fillIn = new Intent();
-            fillIn.putExtra(DayboardWidgetProvider.EXTRA_TASK_ID, row.id);
-            fillIn.putExtra(DayboardWidgetProvider.EXTRA_TAB, row.column);
-            fillIn.putExtra(DayboardWidgetProvider.EXTRA_INTERACTIVE_COMPLETE, row.interactiveComplete);
-            rv.setOnClickFillInIntent(R.id.widget_item_root, fillIn);
-
             return rv;
+        }
+
+        private void bindOpenAppClick(RemoteViews rv, int viewId, TaskRow row, int requestCode) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent openPi = DayboardWidgetProvider.buildOpenAppPendingIntent(
+                    context,
+                    "open_tab",
+                    row.column,
+                    row.id,
+                    requestCode
+                );
+                rv.setOnClickResponse(viewId, RemoteViews.RemoteResponse.fromPendingIntent(openPi));
+            } else {
+                Intent openFillIn = new Intent();
+                openFillIn.putExtra(DayboardWidgetProvider.EXTRA_TASK_ID, row.id);
+                openFillIn.putExtra(DayboardWidgetProvider.EXTRA_TAB, row.column);
+                openFillIn.putExtra(DayboardWidgetProvider.EXTRA_INTERACTIVE_COMPLETE, false);
+                rv.setOnClickFillInIntent(viewId, openFillIn);
+            }
         }
 
         private int resolveBarDrawable(TaskRow row) {

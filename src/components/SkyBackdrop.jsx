@@ -11,8 +11,8 @@ import {
   getSkyVisualParams,
 } from '../utils/appearanceUtils';
 
-// Stars placed across the sky, weighted toward the open left/right wings so they're
-// clearly visible around the central board on desktop and above the cards on mobile.
+// Stars placed across the full sky, including the central mobile viewport band (x: 520..920)
+// so night sky sparkles visibly on phones as well as desktop wings.
 const STARS = [
   { x: 68, y: 42, r: 2.0, delay: '0s', opacity: 0.85, sparkle: true },
   { x: 142, y: 98, r: 1.5, delay: '1.1s', opacity: 0.72 },
@@ -22,9 +22,18 @@ const STARS = [
   { x: 245, y: 218, r: 1.3, delay: '1.6s', opacity: 0.55 },
   { x: 356, y: 66, r: 1.8, delay: '1.8s', opacity: 0.78 },
   { x: 468, y: 34, r: 1.5, delay: '2.7s', opacity: 0.68 },
-  { x: 585, y: 58, r: 1.7, delay: '0.4s', opacity: 0.7 },
-  { x: 718, y: 32, r: 2.0, delay: '1.5s', opacity: 0.78, sparkle: true },
-  { x: 842, y: 64, r: 1.6, delay: '2.1s', opacity: 0.72 },
+  { x: 540, y: 108, r: 1.9, delay: '0.7s', opacity: 0.84, sparkle: true },
+  { x: 585, y: 48, r: 1.8, delay: '0.4s', opacity: 0.78 },
+  { x: 622, y: 174, r: 1.5, delay: '2.0s', opacity: 0.72 },
+  { x: 668, y: 84, r: 2.1, delay: '1.2s', opacity: 0.9, sparkle: true },
+  { x: 718, y: 32, r: 2.1, delay: '1.5s', opacity: 0.86, sparkle: true },
+  { x: 762, y: 132, r: 1.6, delay: '0.2s', opacity: 0.76 },
+  { x: 804, y: 214, r: 1.5, delay: '2.6s', opacity: 0.7 },
+  { x: 842, y: 64, r: 1.9, delay: '2.1s', opacity: 0.84, sparkle: true },
+  { x: 896, y: 148, r: 1.6, delay: '1.0s', opacity: 0.74 },
+  { x: 604, y: 276, r: 1.4, delay: '1.9s', opacity: 0.62 },
+  { x: 744, y: 264, r: 1.7, delay: '0.5s', opacity: 0.68 },
+  { x: 878, y: 288, r: 1.4, delay: '2.8s', opacity: 0.6 },
   { x: 968, y: 40, r: 1.8, delay: '0.9s', opacity: 0.76 },
   { x: 1084, y: 118, r: 1.5, delay: '2.5s', opacity: 0.72 },
   { x: 1168, y: 48, r: 2.2, delay: '1.3s', opacity: 0.9, sparkle: true },
@@ -38,18 +47,19 @@ const STARS = [
 ];
 
 // Layered parallax clouds gliding smoothly from left to right across the full sky.
-// Negative delays stagger their initial positions so the sky looks naturally populated on load.
+// Negative delays stagger initial positions so clouds are immediately visible on both mobile and desktop.
 const CLOUDS = [
-  { y: 84, scale: 1.15, duration: '68s', delay: '-14s', staticX: '140px', opacity: 0.92, variant: 'wide' },
-  { y: 158, scale: 0.85, duration: '96s', delay: '-62s', staticX: '1120px', opacity: 0.78, variant: 'puff' },
+  { y: 84, scale: 1.15, duration: '68s', delay: '-32s', staticX: '640px', opacity: 0.92, variant: 'wide' },
+  { y: 158, scale: 0.85, duration: '96s', delay: '-52s', staticX: '820px', opacity: 0.80, variant: 'puff' },
   { y: 54, scale: 0.72, duration: '118s', delay: '-88s', staticX: '880px', opacity: 0.68, variant: 'wide' },
-  { y: 232, scale: 1.0, duration: '78s', delay: '-38s', staticX: '240px', opacity: 0.72, variant: 'puff' },
+  { y: 232, scale: 1.0, duration: '78s', delay: '-38s', staticX: '580px', opacity: 0.74, variant: 'puff' },
   { y: 122, scale: 0.92, duration: '84s', delay: '-68s', staticX: '1240px', opacity: 0.82, variant: 'wide' },
 ];
 
-// Subtle occasional meteors across the upper night sky
+// Subtle occasional meteors across both desktop wings and the central mobile sky
 const SHOOTING_STARS = [
   { x: 180, y: 58, duration: '13s', delay: '2s' },
+  { x: 560, y: 68, duration: '15s', delay: '4.5s' },
   { x: 960, y: 42, duration: '17s', delay: '8.5s' },
 ];
 

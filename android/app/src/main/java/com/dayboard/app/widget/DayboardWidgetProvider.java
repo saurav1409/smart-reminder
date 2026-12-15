@@ -131,25 +131,25 @@ public class DayboardWidgetProvider extends AppWidgetProvider {
         // Header title opens Dayboard on the currently selected tab
         views.setOnClickPendingIntent(
             R.id.widget_title_group,
-            buildOpenAppPendingIntent(context, "open_tab", selectedTab, 201)
+            buildOpenAppPendingIntent(context, "open_tab", selectedTab, null, 201)
         );
 
         // Quick "+" button opens Add Task modal pre-selected to the current tab
         views.setOnClickPendingIntent(
             R.id.widget_add_btn,
-            buildOpenAppPendingIntent(context, "quickadd", selectedTab, 202)
+            buildOpenAppPendingIntent(context, "quickadd", selectedTab, null, 202)
         );
 
         // Medicine banner opens Medicines manager
         views.setOnClickPendingIntent(
             R.id.widget_medicine_banner,
-            buildOpenAppPendingIntent(context, "medicines", selectedTab, 203)
+            buildOpenAppPendingIntent(context, "medicines", selectedTab, null, 203)
         );
 
         // Empty state tap opens Dayboard
         views.setOnClickPendingIntent(
             R.id.widget_empty_view,
-            buildOpenAppPendingIntent(context, "open_tab", selectedTab, 204)
+            buildOpenAppPendingIntent(context, "open_tab", selectedTab, null, 204)
         );
 
         // Wire RemoteViewsService adapter for the scrollable task ListView
@@ -162,6 +162,7 @@ public class DayboardWidgetProvider extends AppWidgetProvider {
         // Explicit PendingIntent template (required with FLAG_MUTABLE on Android 14+)
         Intent itemTemplateIntent = new Intent(context, DayboardWidgetProvider.class);
         itemTemplateIntent.setAction(ACTION_ITEM_CLICK);
+        itemTemplateIntent.setData(Uri.parse("dayboard://widget/item/" + appWidgetId));
         int mutableFlags = PendingIntent.FLAG_UPDATE_CURRENT
             | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
         PendingIntent itemPendingTemplate = PendingIntent.getBroadcast(
@@ -197,7 +198,11 @@ public class DayboardWidgetProvider extends AppWidgetProvider {
         views.setTextViewText(viewId, text);
 
         boolean active = tabKey.equals(selectedTab);
-        views.setInt(viewId, "setBackgroundResource", active ? R.drawable.widget_tab_active : 0);
+        views.setInt(
+            viewId,
+            "setBackgroundResource",
+            active ? R.drawable.widget_tab_active : R.drawable.widget_tab_inactive
+        );
         int textColor = ContextCompat.getColor(
             context,
             active ? R.color.widget_violet : R.color.widget_ink_soft
@@ -206,6 +211,7 @@ public class DayboardWidgetProvider extends AppWidgetProvider {
 
         Intent switchIntent = new Intent(context, DayboardWidgetProvider.class);
         switchIntent.setAction(ACTION_SWITCH_TAB);
+        switchIntent.setData(Uri.parse("dayboard://widget/tab/" + tabKey));
         switchIntent.putExtra(EXTRA_TAB, tabKey);
         PendingIntent pi = PendingIntent.getBroadcast(
             context,
@@ -216,16 +222,28 @@ public class DayboardWidgetProvider extends AppWidgetProvider {
         views.setOnClickPendingIntent(viewId, pi);
     }
 
-    private static PendingIntent buildOpenAppPendingIntent(
+    static PendingIntent buildOpenAppPendingIntent(
         Context context,
         String action,
         String tab,
+        String taskId,
         int requestCode
     ) {
         Intent launchIntent = new Intent(context, MainActivity.class);
-        launchIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        launchIntent.putExtra(EXTRA_ACTION, action);
-        launchIntent.putExtra(EXTRA_TAB, tab);
+        launchIntent.setFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP
+        );
+        String safeAction = action != null ? action : "open";
+        String safeTab = tab != null ? tab : DayboardWidgetStore.TAB_TODAY;
+        String safeTask = taskId != null ? taskId : "";
+        launchIntent.setData(
+            Uri.parse("dayboard://widget/open/" + safeAction + "/" + safeTab + "/" + safeTask)
+        );
+        launchIntent.putExtra(EXTRA_ACTION, safeAction);
+        launchIntent.putExtra(EXTRA_TAB, safeTab);
+        if (!safeTask.isEmpty()) {
+            launchIntent.putExtra(EXTRA_TASK_ID, safeTask);
+        }
         return PendingIntent.getActivity(
             context,
             requestCode,
@@ -236,7 +254,9 @@ public class DayboardWidgetProvider extends AppWidgetProvider {
 
     private static void openApp(Context context, String action, String tab, String taskId) {
         Intent launchIntent = new Intent(context, MainActivity.class);
-        launchIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        launchIntent.setFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP
+        );
         launchIntent.putExtra(EXTRA_ACTION, action);
         launchIntent.putExtra(EXTRA_TAB, tab);
         if (taskId != null && !taskId.isEmpty()) {

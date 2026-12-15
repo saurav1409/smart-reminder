@@ -10,6 +10,14 @@
 
 .dashboard-shell {
   isolation: isolate;
+  padding-top: calc(1rem + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 640px) {
+  .dashboard-shell {
+    padding-top: calc(1.75rem + env(safe-area-inset-top, 0px));
+  }
 }
 
 .dashboard-shell.sky-active::before,
@@ -321,7 +329,7 @@
   --color-teal-700: #5EEAD4;
 }
 
-.theme-dark .dashboard-shell {
+.theme-dark .dashboard-shell:not(.sky-active) {
   background-color: #090E1E !important;
 }
 
