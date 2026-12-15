@@ -38,12 +38,15 @@ import CompletedTasksView from './components/CompletedTasksView';
 import TrashView from './components/TrashView';
 import SkyBackdrop from './components/SkyBackdrop';
 import {
+  clearWorkoutDraft,
   ExerciseHistoryModal,
   HabitHistoryModal,
   HabitLogModal,
+  loadWorkoutDraft,
   WorkoutAnalysisModal,
   WorkoutLogModal,
 } from './components/WorkoutModals';
+import WorkoutSessionBanner from './components/WorkoutSessionBanner';
 import FocusTimerBar from './components/FocusTimerBar';
 import {
   getNextReminderAt,
@@ -249,7 +252,8 @@ export default function TaskBoard({ user }) {
   const [workoutLogTask, setWorkoutLogTask] = useState(null);
   const [workoutLogDate, setWorkoutLogDate] = useState(null);
   const [editingWorkoutLogIndex, setEditingWorkoutLogIndex] = useState(null);
-  const [workoutSets, setWorkoutSets] = useState([{ weight: '', reps: '' }]);
+  const [workoutSets, setWorkoutSets] = useState([{ weight: '', reps: '', done: false, warmup: false }]);
+  const [workoutDraftRestored, setWorkoutDraftRestored] = useState(false);
   const [habitLogTask, setHabitLogTask] = useState(null);
   const [habitLogDate, setHabitLogDate] = useState(() => formatLocalDate(new Date()));
   const [editingHabitLogIndex, setEditingHabitLogIndex] = useState(null);
@@ -629,6 +633,41 @@ export default function TaskBoard({ user }) {
     });
   }, [workoutLogTask, editingWorkoutLogIndex, tasks, workoutLogDate]);
 
+  const workoutModalAnalysis = useMemo(() => {
+    if (!workoutLogTask) return null;
+    return computeWorkoutAnalysis(workoutLogTask.content, tasks, workoutLogTask.exerciseId);
+  }, [workoutLogTask, tasks]);
+
+  const pendingWorkoutsToday = useMemo(() => {
+    return allActiveRootTasks.filter((task) => {
+      if (task.column !== 'workout') return false;
+      if (task.frequency && task.frequency !== 'One Time') {
+        return isTaskActiveOnDate(task, todayDate);
+      }
+      if (task.startDate) {
+        const parsedStart = parseLocalDate(task.startDate);
+        if (parsedStart && todayDate < parsedStart) return false;
+      }
+      return true;
+    });
+  }, [allActiveRootTasks, todayDate]);
+
+  const completedWorkoutsToday = useMemo(() => {
+    return tasks.filter(
+      (task) =>
+        !task.isDeleted &&
+        !task.parentId &&
+        getWorkoutLogs(task).some((log) => log.date === currentDate)
+    );
+  }, [tasks, currentDate]);
+
+  const nextWorkoutTaskForModal = useMemo(() => {
+    if (!workoutLogTask || editingWorkoutLogIndex !== null || workoutLogDate !== currentDate) {
+      return null;
+    }
+    return pendingWorkoutsToday.find((t) => t.id !== workoutLogTask.id) || null;
+  }, [workoutLogTask, editingWorkoutLogIndex, workoutLogDate, currentDate, pendingWorkoutsToday]);
+
   const existingTitles = useMemo(
     () => [
       ...new Set(
@@ -982,19 +1021,7 @@ export default function TaskBoard({ user }) {
     }
 
     if (task.column === 'workout') {
-      const targetDate = formatLocalDate(new Date());
-      const prevLog = getLastExerciseLog(task.content, tasks, {
-        beforeDate: targetDate,
-        exerciseId: task.exerciseId,
-      });
-      setWorkoutLogTask(task);
-      setWorkoutLogDate(targetDate);
-      setEditingWorkoutLogIndex(null);
-      setWorkoutSets(
-        prevLog?.setsData?.length
-          ? prevLog.setsData.map((s) => ({ weight: s.weight ?? '', reps: s.reps ?? '' }))
-          : [{ weight: '', reps: '' }]
-      );
+      openWorkoutLogForTask(task, formatLocalDate(new Date()));
       return;
     }
     if (task.column === 'habit') {
@@ -1104,32 +1131,57 @@ export default function TaskBoard({ user }) {
     setWorkoutLogTask(null);
     setWorkoutLogDate(null);
     setEditingWorkoutLogIndex(null);
-    setWorkoutSets([{ weight: '', reps: '' }]);
+    setWorkoutDraftRestored(false);
+    setWorkoutSets([{ weight: '', reps: '', done: false, warmup: false }]);
+  };
+
+  const openWorkoutLogForTask = (task, dateStr) => {
+    if (!task) return;
+    const targetDate = dateStr || formatLocalDate(new Date());
+    const savedDraft = loadWorkoutDraft(task.id, targetDate);
+    setWorkoutLogTask(task);
+    setWorkoutLogDate(targetDate);
+    setEditingWorkoutLogIndex(null);
+    if (savedDraft?.length) {
+      setWorkoutDraftRestored(true);
+      setWorkoutSets(savedDraft);
+      return;
+    }
+    const prevLog = getLastExerciseLog(task.content, tasks, {
+      beforeDate: targetDate,
+      exerciseId: task.exerciseId,
+    });
+    setWorkoutDraftRestored(false);
+    setWorkoutSets(
+      prevLog?.setsData?.length
+        ? prevLog.setsData.map((s) => ({
+            weight: s.weight ?? '',
+            reps: s.reps ?? '',
+            done: false,
+            warmup: Boolean(s.warmup),
+          }))
+        : [{ weight: '', reps: '', done: false, warmup: false }]
+    );
   };
 
   const handleOpenLogForDate = (task, dateStr) => {
-    const prevLog = getLastExerciseLog(task.content, tasks, {
-      beforeDate: dateStr,
-      exerciseId: task.exerciseId,
-    });
-    setWorkoutLogTask(task);
-    setWorkoutLogDate(dateStr);
-    setEditingWorkoutLogIndex(null);
-    setWorkoutSets(
-      prevLog?.setsData?.length
-        ? prevLog.setsData.map((s) => ({ weight: s.weight ?? '', reps: s.reps ?? '' }))
-        : [{ weight: '', reps: '' }]
-    );
+    openWorkoutLogForTask(task, dateStr);
   };
 
   const handleOpenEditWorkoutLog = ({ task, log, logIndex }) => {
     setWorkoutLogTask(task);
     setWorkoutLogDate(log?.date || currentDate);
     setEditingWorkoutLogIndex(logIndex);
+    setWorkoutDraftRestored(false);
     const initialSets =
       Array.isArray(log?.setsData) && log.setsData.length > 0
-        ? log.setsData.map((s) => ({ weight: s.weight ?? '', reps: s.reps ?? '' }))
-        : [{ weight: '', reps: '' }];
+        ? log.setsData.map((s) => ({
+            weight: s.weight ?? '',
+            reps: s.reps ?? '',
+            done: false,
+            warmup: Boolean(s.warmup),
+          }))
+        : [{ weight: '', reps: '', done: false, warmup: false }];
     setWorkoutSets(initialSets);
   };
 
@@ -1165,12 +1217,27 @@ export default function TaskBoard({ user }) {
     closeWorkoutLogModal();
   };
 
-  const saveWorkoutLogAndComplete = async (e) => {
-    e.preventDefault();
+  const saveWorkoutLogAndComplete = async (e, { nextTask = null } = {}) => {
+    if (e?.preventDefault) e.preventDefault();
     if (!workoutLogTask) return;
+
+    const sanitizedSets = (workoutSets || [])
+      .slice(0, 50)
+      .map((s) => ({
+        weight: s?.weight ?? '',
+        reps: s?.reps ?? '',
+        ...(s?.warmup ? { warmup: true } : {}),
+      }));
+
+    const hasValidReps = sanitizedSets.some((s) => Number(s.reps) > 0);
+    if (!hasValidReps) {
+      showToast('Enter reps for at least one set before saving.', { type: 'error' });
+      return;
+    }
+
     const todayStr = formatLocalDate(new Date());
     const targetDateStr = workoutLogDate || todayStr;
-    const updatedLog = { date: targetDateStr, setsData: workoutSets };
+    const updatedLog = { date: targetDateStr, setsData: sanitizedSets };
     const existingWorkoutLogs = [...getWorkoutLogs(workoutLogTask)];
     const completedTaskId = workoutLogTask.id;
 
@@ -1181,10 +1248,11 @@ export default function TaskBoard({ user }) {
       );
 
       await updateDoc(doc(db, 'tasks', completedTaskId), {
-        workoutMetrics: latestMetrics,
+        workoutMetrics: { date: latestMetrics.date, setsData: latestMetrics.setsData },
         workoutLogs: existingWorkoutLogs,
         lastActionAt: Date.now(),
       });
+      clearWorkoutDraft(completedTaskId, targetDateStr);
       closeWorkoutLogModal();
       return;
     }
@@ -1206,11 +1274,18 @@ export default function TaskBoard({ user }) {
           }
         : {}),
       lastActionAt: Date.now(),
-      workoutMetrics: latestMetrics,
+      workoutMetrics: { date: latestMetrics.date, setsData: latestMetrics.setsData },
       workoutLogs: nextLogs,
     });
+    clearWorkoutDraft(completedTaskId, targetDateStr);
     triggerHaptic('success');
-    closeWorkoutLogModal();
+
+    if (nextTask) {
+      openWorkoutLogForTask(nextTask, targetDateStr);
+    } else {
+      closeWorkoutLogModal();
+    }
+
     const awardRes = await awardUserXP(user.uid, 'workout_logged', 30, completedTaskId, {
       dedupeTaskId: isLoggingToday,
     });
@@ -2435,33 +2510,41 @@ export default function TaskBoard({ user }) {
                       </div>
 
                       {activeTab === 'workout' && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          {daysSinceLastWorkout !== 0 && (
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-mono font-semibold whitespace-nowrap ${
-                                daysSinceLastWorkout === null
-                                  ? 'bg-mist text-ink-soft border-line'
-                                  : daysSinceLastWorkout === 1
-                                    ? 'bg-teal-soft/60 text-teal-dark border-teal/25'
-                                    : daysSinceLastWorkout <= 3
-                                      ? 'bg-amber-soft/80 text-amber-dark border-amber/30'
-                                      : 'bg-coral-soft text-coral border-coral/25'
-                              }`}
+                        <>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {daysSinceLastWorkout !== 0 && (
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-mono font-semibold whitespace-nowrap ${
+                                  daysSinceLastWorkout === null
+                                    ? 'bg-mist text-ink-soft border-line'
+                                    : daysSinceLastWorkout === 1
+                                      ? 'bg-teal-soft/60 text-teal-dark border-teal/25'
+                                      : daysSinceLastWorkout <= 3
+                                        ? 'bg-amber-soft/80 text-amber-dark border-amber/30'
+                                        : 'bg-coral-soft text-coral border-coral/25'
+                                }`}
+                              >
+                                {daysSinceLastWorkout === null
+                                  ? 'No workout logged yet'
+                                  : `${daysSinceLastWorkout} ${daysSinceLastWorkout === 1 ? 'day' : 'days'} since last workout`}
+                              </span>
+                            )}
+                            <button
+                              onClick={handleShiftWorkoutSchedule}
+                              className="inline-flex items-center gap-1.5 text-[11.5px] sm:text-xs font-semibold px-3 py-1 rounded-full bg-teal-soft text-teal-dark border border-teal/25 hover:bg-teal hover:text-white transition active:scale-95 whitespace-nowrap"
                             >
-                              {daysSinceLastWorkout === null
-                                ? 'No workout logged yet'
-                                : `${daysSinceLastWorkout} ${daysSinceLastWorkout === 1 ? 'day' : 'days'} since last workout`}
-                            </span>
-                          )}
-                          <button
-                            onClick={handleShiftWorkoutSchedule}
-                            className="inline-flex items-center gap-1.5 text-[11.5px] sm:text-xs font-semibold px-3 py-1 rounded-full bg-teal-soft text-teal-dark border border-teal/25 hover:bg-teal hover:text-white transition active:scale-95 whitespace-nowrap"
-                          >
-                            <span>⏩</span>
-                            <span className="sm:hidden">Shift +1 day</span>
-                            <span className="hidden sm:inline">Shift Workout Schedule by 1 Day</span>
-                          </button>
-                        </div>
+                              <span>⏩</span>
+                              <span className="sm:hidden">Shift +1 day</span>
+                              <span className="hidden sm:inline">Shift Workout Schedule by 1 Day</span>
+                            </button>
+                          </div>
+                          <WorkoutSessionBanner
+                            currentDate={currentDate}
+                            pendingWorkouts={pendingWorkoutsToday}
+                            completedWorkoutsToday={completedWorkoutsToday}
+                            onStartExercise={(task) => openWorkoutLogForTask(task, currentDate)}
+                          />
+                        </>
                       )}
 
                       {activeTab === 'work' && (
@@ -2918,9 +3001,13 @@ export default function TaskBoard({ user }) {
           logDate={workoutLogDate}
           isEditing={editingWorkoutLogIndex !== null}
           lastSessionLog={lastSessionLogForModal}
+          exerciseAnalysis={workoutModalAnalysis}
+          nextExerciseTask={nextWorkoutTaskForModal}
+          draftRestored={workoutDraftRestored}
           workoutSets={workoutSets}
           setWorkoutSets={setWorkoutSets}
           onSubmit={saveWorkoutLogAndComplete}
+          onSaveAndNext={(e, nextTask) => saveWorkoutLogAndComplete(e, { nextTask })}
           onDeleteLog={handleDeleteWorkoutLog}
           onClose={closeWorkoutLogModal}
         />

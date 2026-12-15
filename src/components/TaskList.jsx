@@ -17,7 +17,11 @@ import {
   isTaskReminderDue,
   normalizeProgressNotes,
 } from '../utils/taskReminderUtils';
-import { getDaysSinceExerciseLastLogged } from '../utils/workoutUtils';
+import {
+  formatCompactWorkoutPreview,
+  getDaysSinceExerciseLastLogged,
+  getLastExerciseLog,
+} from '../utils/workoutUtils';
 import OfficerSearchSelect from './OfficerSearchSelect';
 
 // Define the matching theme tint for hover per column
@@ -263,6 +267,11 @@ export default function TaskList({
         const showWorkoutAge = !isCompleted && task.column === 'workout';
         const daysSinceExercise = showWorkoutAge
           ? getDaysSinceExerciseLastLogged(task.content, sortedTasks, now || new Date())
+          : null;
+        const lastWorkoutPreview = showWorkoutAge
+          ? formatCompactWorkoutPreview(
+              getLastExerciseLog(task.content, sortedTasks, { exerciseId: task.exerciseId })
+            )
           : null;
         const isSkillTask = !isCompleted && task.column === 'habit';
         const skillLoggedHours = isSkillTask
@@ -528,6 +537,14 @@ export default function TaskList({
                             : `Last done ${daysSinceExercise}d ago`}
                         </span>
                       )}
+                      {showWorkoutAge && lastWorkoutPreview && (
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full border border-teal/25 bg-teal-soft/40 px-2.5 py-0.5 text-[11px] font-mono font-semibold text-teal-dark"
+                          title="Summary of your last logged session for this exercise"
+                        >
+                          <span>Last: {lastWorkoutPreview}</span>
+                        </span>
+                      )}
                       {showWorkAge && daysSinceAction !== null && (
                         <span
                           className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-mono font-semibold ${workAgeBadgeClass}`}
@@ -623,8 +640,19 @@ export default function TaskList({
               </div>
 
               <div className="flex items-center justify-between sm:justify-end gap-2 flex-wrap w-full pt-2 border-t border-line/50">
-                {task.column === 'workout' && (onOpenHistory || onOpenAnalysis) && (
+                {task.column === 'workout' && (!isCompleted || onOpenHistory || onOpenAnalysis) && (
                   <div className="flex items-center gap-1.5 flex-none">
+                    {!isCompleted && (
+                      <button
+                        type="button"
+                        onClick={() => onComplete(task.id)}
+                        className="h-9 sm:h-7 px-3 rounded-full bg-teal text-white font-semibold text-[11px] hover:bg-teal-dark shadow-2xs transition-all active:scale-95 whitespace-nowrap inline-flex items-center gap-1"
+                        title="Open workout logger for this exercise"
+                      >
+                        <span>⚡</span>
+                        <span>Log Sets</span>
+                      </button>
+                    )}
                     {onOpenHistory && (
                       <button
                         onClick={() => onOpenHistory(task.content)}

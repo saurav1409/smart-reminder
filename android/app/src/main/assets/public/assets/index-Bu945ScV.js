@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/AddTaskModal-D3TU0lxA.js","assets/react-vendor-CciThgMB.js","assets/firebase-vendor-DC1CDvxu.js","assets/TemplateManager-DftA3mS4.js","assets/ExerciseManager-CcoaSM_5.js","assets/MedicineManager-BlzX6wNC.js","assets/RewardsDashboard-XXQB3woQ.js","assets/LinksView-CQlnziEN.js","assets/WatchlistView-D8GPZkqb.js","assets/AparReportModal-DzYIXTes.js","assets/excelBackup-Dx9dvEPr.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/AddTaskModal-CffpfMhq.js","assets/react-vendor-CciThgMB.js","assets/firebase-vendor-DC1CDvxu.js","assets/TemplateManager-35rymqQO.js","assets/ExerciseManager-qa8qx7Wc.js","assets/MedicineManager-hhRAK2ux.js","assets/RewardsDashboard-DXMUl_Oc.js","assets/LinksView-Y_WnxViE.js","assets/WatchlistView-BOFrgRz5.js","assets/AparReportModal-BXbzJY6s.js","assets/excelBackup-BYB52bOU.js"])))=>i.map(i=>d[i]);
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
@@ -3165,6 +3165,145 @@ function computeWorkoutAnalysis(exerciseName, tasks = [], exerciseId = null) {
     }
   };
 }
+const STANDARD_PLATES_KG = [25, 20, 15, 10, 5, 2.5, 1.25];
+function calculatePlateBreakdown(targetWeightKg, barWeightKg = 20, availablePlates = STANDARD_PLATES_KG) {
+  const target = Number(targetWeightKg);
+  const bar = Math.max(0, Number(barWeightKg) || 0);
+  if (!Number.isFinite(target) || target <= 0) {
+    return { perSide: [], loadedWeight: bar, remainder: 0, isBarOnly: true };
+  }
+  if (target <= bar) {
+    return { perSide: [], loadedWeight: bar, remainder: 0, isBarOnly: true };
+  }
+  let remainingPerSide = (target - bar) / 2;
+  const perSide = [];
+  const sortedPlates = [...availablePlates].filter((p) => p > 0).sort((a, b) => b - a);
+  for (const plate of sortedPlates) {
+    if (remainingPerSide + 1e-6 >= plate) {
+      const count = Math.floor((remainingPerSide + 1e-6) / plate);
+      if (count > 0) {
+        perSide.push({ plate, count });
+        remainingPerSide = Math.max(0, Math.round((remainingPerSide - count * plate) * 1e3) / 1e3);
+      }
+    }
+  }
+  const platesPerSideTotal = perSide.reduce((sum, item) => sum + item.plate * item.count, 0);
+  const loadedWeight = Math.round((bar + platesPerSideTotal * 2) * 100) / 100;
+  const remainder = Math.round(Math.max(0, target - loadedWeight) * 100) / 100;
+  return {
+    perSide,
+    loadedWeight,
+    remainder,
+    isBarOnly: perSide.length === 0
+  };
+}
+function formatCompactWorkoutPreview(lastLog) {
+  const sets = Array.isArray(lastLog == null ? void 0 : lastLog.setsData) ? lastLog.setsData : [];
+  if (sets.length === 0) return "";
+  const workingSets = sets.filter((s) => !(s == null ? void 0 : s.warmup));
+  const active = workingSets.length > 0 ? workingSets : sets;
+  const parsed = active.map((s) => ({
+    w: parseFloat(s == null ? void 0 : s.weight) || 0,
+    r: parseFloat(s == null ? void 0 : s.reps) || 0
+  })).filter((s) => s.r > 0 || s.w > 0);
+  if (parsed.length === 0) return "";
+  const allSameReps = parsed.every((s) => s.r === parsed[0].r);
+  const allSameWeight = parsed.every((s) => s.w === parsed[0].w);
+  const maxWeight = Math.max(...parsed.map((s) => s.w));
+  const totalReps = parsed.reduce((sum, s) => sum + s.r, 0);
+  if (allSameReps && allSameWeight) {
+    if (maxWeight > 0) {
+      return `${parsed.length} × ${parsed[0].r} @ ${maxWeight}kg`;
+    }
+    return `${parsed.length} × ${parsed[0].r} reps`;
+  }
+  if (maxWeight > 0) {
+    return `${parsed.length} sets · ${maxWeight}kg max · ${totalReps}r`;
+  }
+  return `${parsed.length} sets · ${totalReps} reps`;
+}
+function evaluateLiveSetProgress(setsData = [], analysis = null, lastSessionLog = null) {
+  var _a, _b, _c, _d;
+  const safeSets = Array.isArray(setsData) ? setsData : [];
+  const nonWarmup = safeSets.filter((s) => !(s == null ? void 0 : s.warmup));
+  const working = nonWarmup.length > 0 ? nonWarmup : safeSets;
+  let totalReps = 0;
+  let totalVolume = 0;
+  let maxWeight = 0;
+  let bestEst1RM = 0;
+  let bestSetReps = 0;
+  let completedSetsCount = 0;
+  safeSets.forEach((s) => {
+    if (s == null ? void 0 : s.done) completedSetsCount += 1;
+  });
+  working.forEach((s) => {
+    const w = parseFloat(s == null ? void 0 : s.weight) || 0;
+    const r = parseFloat(s == null ? void 0 : s.reps) || 0;
+    if (r > 0) {
+      totalReps += r;
+      if (r > bestSetReps) bestSetReps = r;
+    }
+    if (w > maxWeight) maxWeight = w;
+    if (w > 0 && r > 0) {
+      totalVolume += w * r;
+      const e1rm = estimateOneRepMax(w, r);
+      if (e1rm > bestEst1RM) bestEst1RM = e1rm;
+    }
+  });
+  totalVolume = Math.round(totalVolume * 10) / 10;
+  let prevReps = 0;
+  let prevVolume = 0;
+  const prevSets = Array.isArray(lastSessionLog == null ? void 0 : lastSessionLog.setsData) ? lastSessionLog.setsData : [];
+  const prevWorking = prevSets.filter((s) => !(s == null ? void 0 : s.warmup));
+  const prevActive = prevWorking.length > 0 ? prevWorking : prevSets;
+  prevActive.forEach((s) => {
+    const w = parseFloat(s == null ? void 0 : s.weight) || 0;
+    const r = parseFloat(s == null ? void 0 : s.reps) || 0;
+    if (r > 0) prevReps += r;
+    if (w > 0 && r > 0) prevVolume += w * r;
+  });
+  prevVolume = Math.round(prevVolume * 10) / 10;
+  const hasHistory = Boolean(analysis && analysis.totalSessions > 0);
+  const prs = (analysis == null ? void 0 : analysis.prs) || {};
+  const isNewWeightPR = Boolean(hasHistory && maxWeight > 0 && ((_a = prs.bestWeight) == null ? void 0 : _a.value) > 0 && maxWeight > prs.bestWeight.value);
+  const isNew1RMPR = Boolean(hasHistory && bestEst1RM > 0 && ((_b = prs.best1RM) == null ? void 0 : _b.value) > 0 && bestEst1RM > prs.best1RM.value);
+  const isNewVolumePR = Boolean(hasHistory && totalVolume > 0 && ((_c = prs.bestVolume) == null ? void 0 : _c.value) > 0 && totalVolume > prs.bestVolume.value);
+  const isNewRepsPR = Boolean(hasHistory && totalReps > 0 && ((_d = prs.bestReps) == null ? void 0 : _d.value) > 0 && totalReps > prs.bestReps.value);
+  return {
+    totalSetsCount: safeSets.length,
+    workingSetsCount: working.length,
+    completedSetsCount,
+    totalReps,
+    totalVolume,
+    maxWeight,
+    bestEst1RM,
+    bestSetReps,
+    volumeDelta: prevVolume > 0 && totalVolume > 0 ? Math.round((totalVolume - prevVolume) * 10) / 10 : null,
+    repsDelta: prevReps > 0 && totalReps > 0 ? totalReps - prevReps : null,
+    isNewWeightPR,
+    isNew1RMPR,
+    isNewVolumePR,
+    isNewRepsPR
+  };
+}
+function getNextOverloadSuggestion(lastSessionLog, isBodyweight = true) {
+  const prevSets = Array.isArray(lastSessionLog == null ? void 0 : lastSessionLog.setsData) ? lastSessionLog.setsData : [];
+  const working = prevSets.filter((s) => !(s == null ? void 0 : s.warmup));
+  const active = working.length > 0 ? working : prevSets;
+  if (active.length === 0) return "";
+  const parsed = active.map((s) => ({ w: parseFloat(s == null ? void 0 : s.weight) || 0, r: parseFloat(s == null ? void 0 : s.reps) || 0 })).filter((s) => s.r > 0);
+  if (parsed.length === 0) return "";
+  const maxWeight = Math.max(...parsed.map((s) => s.w));
+  const totalReps = parsed.reduce((sum, s) => sum + s.r, 0);
+  if (!isBodyweight || maxWeight > 0) {
+    const topSet = parsed.reduce((best, s) => s.w > best.w || s.w === best.w && s.r > best.r ? s : best, parsed[0]);
+    const step = topSet.w >= 20 ? 2.5 : 1;
+    const nextWeight = Math.round((topSet.w + step) * 10) / 10;
+    return `Target: beat ${topSet.w}kg × ${topSet.r} (try ${topSet.w}kg × ${topSet.r + 1} or ${nextWeight}kg × ${topSet.r})`;
+  }
+  const targetReps = totalReps + Math.max(1, parsed.length);
+  return `Target: beat last time's ${totalReps} total reps (aim for ${targetReps}+)`;
+}
 const formatOfficerName = (officer) => {
   if (!officer) return "";
   return `${officer.salutation ? `${officer.salutation} ` : ""}${officer.name || ""}`.trim();
@@ -3565,6 +3704,9 @@ function TaskList({
     const daysSinceAction = showWorkAge ? getDaysSinceLastAction(task, subtasks, now || /* @__PURE__ */ new Date()) : null;
     const showWorkoutAge = !isCompleted && task.column === "workout";
     const daysSinceExercise = showWorkoutAge ? getDaysSinceExerciseLastLogged(task.content, sortedTasks, now || /* @__PURE__ */ new Date()) : null;
+    const lastWorkoutPreview = showWorkoutAge ? formatCompactWorkoutPreview(
+      getLastExerciseLog(task.content, sortedTasks, { exerciseId: task.exerciseId })
+    ) : null;
     const isSkillTask = !isCompleted && task.column === "habit";
     const skillLoggedHours = isSkillTask ? Math.round(
       (task.habitLogs || []).reduce((sum, l) => sum + (Number(l.hours) || 0), 0) * 100
@@ -3770,6 +3912,17 @@ function TaskList({
                           children: daysSinceExercise === null ? "Not logged yet" : `Last done ${daysSinceExercise}d ago`
                         }
                       ),
+                      showWorkoutAge && lastWorkoutPreview && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "span",
+                        {
+                          className: "inline-flex items-center gap-1 rounded-full border border-teal/25 bg-teal-soft/40 px-2.5 py-0.5 text-[11px] font-mono font-semibold text-teal-dark",
+                          title: "Summary of your last logged session for this exercise",
+                          children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                            "Last: ",
+                            lastWorkoutPreview
+                          ] })
+                        }
+                      ),
                       showWorkAge && daysSinceAction !== null && /* @__PURE__ */ jsxRuntimeExports.jsxs(
                         "span",
                         {
@@ -3855,7 +4008,20 @@ function TaskList({
               )
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between sm:justify-end gap-2 flex-wrap w-full pt-2 border-t border-line/50", children: [
-              task.column === "workout" && (onOpenHistory || onOpenAnalysis) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 flex-none", children: [
+              task.column === "workout" && (!isCompleted || onOpenHistory || onOpenAnalysis) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 flex-none", children: [
+                !isCompleted && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => onComplete(task.id),
+                    className: "h-9 sm:h-7 px-3 rounded-full bg-teal text-white font-semibold text-[11px] hover:bg-teal-dark shadow-2xs transition-all active:scale-95 whitespace-nowrap inline-flex items-center gap-1",
+                    title: "Open workout logger for this exercise",
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "⚡" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Log Sets" })
+                    ]
+                  }
+                ),
                 onOpenHistory && /* @__PURE__ */ jsxRuntimeExports.jsxs(
                   "button",
                   {
@@ -5503,8 +5669,45 @@ async function syncNativeNotifications(prefix, items) {
   }
 }
 const REST_PRESETS_SEC = [60, 90, 120, 180];
+const BAR_WEIGHT_OPTIONS_KG = [20, 15, 10, 0];
 const REST_CUE_STORAGE_KEY = "dayboard_rest_cue_prefs_v1";
 const REST_NOTIF_ID = "rest_timer";
+const WORKOUT_DRAFT_PREFIX = "dayboard_workout_draft_v1_";
+const getWorkoutDraftKey = (taskId, dateStr) => `${WORKOUT_DRAFT_PREFIX}${taskId || "unknown"}_${dateStr || "today"}`;
+const loadWorkoutDraft = (taskId, dateStr) => {
+  if (!taskId) return null;
+  try {
+    const raw = localStorage.getItem(getWorkoutDraftKey(taskId, dateStr));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed == null ? void 0 : parsed.sets) || parsed.sets.length === 0) return null;
+    return parsed.sets.map((s) => ({
+      weight: (s == null ? void 0 : s.weight) ?? "",
+      reps: (s == null ? void 0 : s.reps) ?? "",
+      done: Boolean(s == null ? void 0 : s.done),
+      warmup: Boolean(s == null ? void 0 : s.warmup)
+    }));
+  } catch {
+    return null;
+  }
+};
+const saveWorkoutDraft = (taskId, dateStr, sets) => {
+  if (!taskId || !Array.isArray(sets)) return;
+  try {
+    localStorage.setItem(
+      getWorkoutDraftKey(taskId, dateStr),
+      JSON.stringify({ updatedAt: Date.now(), sets })
+    );
+  } catch {
+  }
+};
+const clearWorkoutDraft = (taskId, dateStr) => {
+  if (!taskId) return;
+  try {
+    localStorage.removeItem(getWorkoutDraftKey(taskId, dateStr));
+  } catch {
+  }
+};
 const SOUND_DURATION_OPTIONS = [
   { label: "Off", sec: 0 },
   { label: "0.5s", sec: 0.5 },
@@ -5523,7 +5726,7 @@ const VIBRATION_DURATION_OPTIONS = [
 const DEFAULT_REST_CUE_PREFS = {
   soundDurationSec: 1.5,
   vibrationDurationSec: 1.5,
-  autoStartRest: false,
+  autoStartRest: true,
   defaultRestSec: 90,
   keepScreenAwake: true
 };
@@ -5544,7 +5747,7 @@ const loadRestCuePrefs = () => {
         parsed == null ? void 0 : parsed.vibrationDurationSec,
         DEFAULT_REST_CUE_PREFS.vibrationDurationSec
       ),
-      autoStartRest: Boolean(parsed == null ? void 0 : parsed.autoStartRest),
+      autoStartRest: typeof (parsed == null ? void 0 : parsed.autoStartRest) === "boolean" ? parsed.autoStartRest : DEFAULT_REST_CUE_PREFS.autoStartRest,
       defaultRestSec: Number.isFinite(savedDefault) && savedDefault >= 15 && savedDefault <= 600 ? Math.round(savedDefault) : DEFAULT_REST_CUE_PREFS.defaultRestSec,
       keepScreenAwake: typeof (parsed == null ? void 0 : parsed.keepScreenAwake) === "boolean" ? parsed.keepScreenAwake : DEFAULT_REST_CUE_PREFS.keepScreenAwake
     };
@@ -6002,15 +6205,22 @@ function WorkoutLogModal({
   logDate = null,
   isEditing = false,
   lastSessionLog = null,
+  exerciseAnalysis = null,
+  nextExerciseTask = null,
+  draftRestored = false,
   workoutSets,
   setWorkoutSets,
   onSubmit,
+  onSaveAndNext = null,
   onDeleteLog,
   onClose
 }) {
   const isBodyweight = ((task == null ? void 0 : task.workoutType) || "bodyweight") === "bodyweight";
   const hasAnyWeightValue = workoutSets.some((s) => String(s.weight ?? "").trim() !== "");
   const [showAddedWeight, setShowAddedWeight] = reactExports.useState(!isBodyweight || hasAnyWeightValue);
+  const [showPlateCalc, setShowPlateCalc] = reactExports.useState(false);
+  const [plateBarKg, setPlateBarKg] = reactExports.useState(20);
+  const [plateTargetInput, setPlateTargetInput] = reactExports.useState("");
   const [restCuePrefs, setRestCuePrefs] = reactExports.useState(loadRestCuePrefs);
   const [restDuration, setRestDuration] = reactExports.useState(() => loadRestCuePrefs().defaultRestSec || 90);
   const [restRemaining, setRestRemaining] = reactExports.useState(0);
@@ -6156,16 +6366,22 @@ function WorkoutLogModal({
     setIsTestingCue(true);
     playRestCompleteCue(restCuePrefs, () => setIsTestingCue(false));
   };
+  reactExports.useEffect(() => {
+    if (!task || isEditing) return;
+    const hasMeaningfulInput = workoutSets.some(
+      (s) => (s == null ? void 0 : s.done) || (s == null ? void 0 : s.warmup) || String((s == null ? void 0 : s.reps) ?? "").trim() !== "" || String((s == null ? void 0 : s.weight) ?? "").trim() !== ""
+    );
+    if (hasMeaningfulInput) {
+      saveWorkoutDraft(task.id, logDate, workoutSets);
+    }
+  }, [task, logDate, isEditing, workoutSets]);
   const handleAddSet = () => {
     triggerHaptic("light");
     const prev = workoutSets[workoutSets.length - 1];
     setWorkoutSets((sets) => [
       ...sets,
-      { weight: (prev == null ? void 0 : prev.weight) ?? "", reps: (prev == null ? void 0 : prev.reps) ?? "" }
+      { weight: (prev == null ? void 0 : prev.weight) ?? "", reps: (prev == null ? void 0 : prev.reps) ?? "", done: false, warmup: false }
     ]);
-    if (restCuePrefsRef.current.autoStartRest) {
-      startRestTimer(restCuePrefsRef.current.defaultRestSec || 90);
-    }
   };
   const handleCopyLastSession = () => {
     var _a;
@@ -6173,44 +6389,121 @@ function WorkoutLogModal({
     triggerHaptic("light");
     const copied = lastSessionLog.setsData.map((s) => ({
       weight: s.weight ?? "",
-      reps: s.reps ?? ""
+      reps: s.reps ?? "",
+      done: false,
+      warmup: Boolean(s.warmup)
     }));
     setWorkoutSets(copied);
     if (copied.some((s) => String(s.weight ?? "").trim() !== "")) {
       setShowAddedWeight(true);
     }
   };
-  const sessionTotals = reactExports.useMemo(() => {
-    let totalReps = 0;
-    let totalVolume = 0;
-    workoutSets.forEach((s) => {
-      const r = parseFloat(s.reps) || 0;
-      const w = parseFloat(s.weight) || 0;
-      totalReps += r;
-      if (w > 0 && r > 0) totalVolume += w * r;
-    });
-    return {
-      sets: workoutSets.length,
-      totalReps,
-      totalVolume: Math.round(totalVolume * 10) / 10
-    };
-  }, [workoutSets]);
+  const handleClearSets = () => {
+    triggerHaptic("light");
+    if (task && !isEditing) {
+      clearWorkoutDraft(task.id, logDate);
+    }
+    setWorkoutSets([{ weight: "", reps: "", done: false, warmup: false }]);
+  };
+  const handleStepReps = (sIdx, delta) => {
+    triggerHaptic("light");
+    setWorkoutSets(
+      (prev) => prev.map((item, idx) => {
+        if (idx !== sIdx) return item;
+        const current = parseInt(item.reps, 10);
+        const base = Number.isFinite(current) ? current : 0;
+        const next = Math.max(1, base + delta);
+        return { ...item, reps: String(next) };
+      })
+    );
+  };
+  const handleStepWeight = (sIdx, direction) => {
+    triggerHaptic("light");
+    setWorkoutSets(
+      (prev) => prev.map((item, idx) => {
+        if (idx !== sIdx) return item;
+        const current = parseFloat(item.weight);
+        const base = Number.isFinite(current) ? current : 0;
+        const step = base >= 20 || base === 0 && !isBodyweight ? 2.5 : 1;
+        const next = Math.max(0, Math.round((base + direction * step) * 10) / 10);
+        return { ...item, weight: next === 0 ? "" : String(next) };
+      })
+    );
+  };
+  const handleToggleSetDone = (sIdx) => {
+    var _a;
+    const wasDone = Boolean((_a = workoutSets[sIdx]) == null ? void 0 : _a.done);
+    const nextDone = !wasDone;
+    triggerHaptic(nextDone ? "success" : "light");
+    setWorkoutSets(
+      (prev) => prev.map((item, idx) => idx === sIdx ? { ...item, done: nextDone } : item)
+    );
+    if (nextDone && restCuePrefsRef.current.autoStartRest) {
+      startRestTimer(restCuePrefsRef.current.defaultRestSec || 90);
+    }
+  };
+  const handleToggleWarmup = (sIdx) => {
+    triggerHaptic("light");
+    setWorkoutSets(
+      (prev) => prev.map((item, idx) => idx === sIdx ? { ...item, warmup: !item.warmup } : item)
+    );
+  };
+  const handleApplyPrevSet = (sIdx, prevSet) => {
+    if (!prevSet) return;
+    triggerHaptic("light");
+    setWorkoutSets(
+      (prev) => prev.map(
+        (item, idx) => idx === sIdx ? { ...item, weight: prevSet.weight ?? "", reps: prevSet.reps ?? "" } : item
+      )
+    );
+    if (String(prevSet.weight ?? "").trim() !== "") {
+      setShowAddedWeight(true);
+    }
+  };
+  const liveProgress = reactExports.useMemo(
+    () => evaluateLiveSetProgress(workoutSets, exerciseAnalysis, lastSessionLog),
+    [workoutSets, exerciseAnalysis, lastSessionLog]
+  );
+  const overloadHint = reactExports.useMemo(
+    () => !isEditing ? getNextOverloadSuggestion(lastSessionLog, isBodyweight) : "",
+    [isEditing, lastSessionLog, isBodyweight]
+  );
+  const effectivePlateTarget = reactExports.useMemo(() => {
+    const manual = parseFloat(plateTargetInput);
+    if (Number.isFinite(manual) && manual > 0) return manual;
+    if (liveProgress.maxWeight > 0) return liveProgress.maxWeight;
+    return 60;
+  }, [plateTargetInput, liveProgress.maxWeight]);
+  const plateBreakdown = reactExports.useMemo(
+    () => calculatePlateBreakdown(effectivePlateTarget, plateBarKg),
+    [effectivePlateTarget, plateBarKg]
+  );
   const restProgressPct = restDuration > 0 && restRemaining > 0 ? Math.min(100, Math.round((restDuration - restRemaining) / restDuration * 100)) : restCompleted ? 100 : 0;
+  let workingCounter = 0;
+  const setLabels = workoutSets.map((s) => {
+    if (s == null ? void 0 : s.warmup) return "W";
+    workingCounter += 1;
+    return `Set ${workingCounter}`;
+  });
+  const hasLiveBadges = liveProgress.isNewWeightPR || liveProgress.isNew1RMPR || liveProgress.isNewRepsPR || liveProgress.volumeDelta !== null && liveProgress.volumeDelta !== 0 || liveProgress.repsDelta !== null && liveProgress.repsDelta !== 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     ModalShell,
     {
       isOpen: Boolean(task),
       onClose,
       ariaLabel: isEditing ? "Edit workout log" : "Log workout sets",
-      maxWidthClass: "max-w-md",
-      cardClassName: "max-h-[90vh] overflow-y-auto",
+      maxWidthClass: "max-w-lg",
+      cardClassName: "max-h-[92vh] overflow-y-auto",
       children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-4", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono text-[10px] uppercase tracking-widest text-teal font-bold block", children: [
-              logDate ? `Workout · ${logDate}` : "Workout",
-              " · ",
-              isBodyweight ? "Bodyweight" : "Weighted"
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-3.5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 flex-wrap", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono text-[10px] uppercase tracking-widest text-teal font-bold block", children: [
+                logDate ? `Workout · ${logDate}` : "Workout",
+                " · ",
+                isBodyweight ? "Bodyweight" : "Weighted"
+              ] }),
+              draftRestored && !isEditing && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "rounded-full bg-amber-soft border border-amber/30 px-2 py-0.5 text-[9.5px] font-mono font-bold text-amber-dark", children: "Draft restored" })
             ] }),
             isBodyweight && /* @__PURE__ */ jsxRuntimeExports.jsx(
               "button",
@@ -6223,9 +6516,50 @@ function WorkoutLogModal({
             )
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "font-display font-bold text-lg text-ink m-0 mt-0.5", children: isEditing ? `Edit Log: ${(task == null ? void 0 : task.content) || ""}` : `Log Sets: ${(task == null ? void 0 : task.content) || ""}` }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-ink-faint mt-1 m-0", children: showAddedWeight ? "Record weight and reps for each set completed." : "Record reps completed for each bodyweight set." })
+          overloadHint ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-[11.5px] text-teal-dark font-medium mt-1 m-0", children: [
+            "🎯 ",
+            overloadHint
+          ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-ink-faint mt-1 m-0", children: "Tap ✓ after each set to check it off and start your rest timer." })
         ] }),
-        !isEditing && lastSessionLog && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-4 rounded-2xl border border-teal/25 bg-teal-soft/30 px-3.5 py-2.5", children: [
+        !isEditing && hasLiveBadges && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-3 flex flex-wrap items-center gap-1.5", children: [
+          liveProgress.isNewWeightPR && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "rounded-full bg-amber-soft border border-amber/40 px-2.5 py-0.5 text-[10.5px] font-mono font-bold text-amber-dark", children: [
+            "🏆 New Weight PR (",
+            liveProgress.maxWeight,
+            "kg)"
+          ] }),
+          liveProgress.isNew1RMPR && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "rounded-full bg-violet-soft border border-violet/30 px-2.5 py-0.5 text-[10.5px] font-mono font-bold text-violet", children: [
+            "⚡ New Est. 1RM (",
+            liveProgress.bestEst1RM,
+            "kg)"
+          ] }),
+          !liveProgress.isNewWeightPR && !liveProgress.isNew1RMPR && liveProgress.isNewRepsPR && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "rounded-full bg-amber-soft border border-amber/40 px-2.5 py-0.5 text-[10.5px] font-mono font-bold text-amber-dark", children: [
+            "🏆 New Reps PR (",
+            liveProgress.totalReps,
+            "r)"
+          ] }),
+          liveProgress.volumeDelta !== null && liveProgress.volumeDelta !== 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "span",
+            {
+              className: `rounded-full border px-2.5 py-0.5 text-[10.5px] font-mono font-bold ${liveProgress.volumeDelta > 0 ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-mist text-ink-soft border-line"}`,
+              children: [
+                liveProgress.volumeDelta > 0 ? "🔥 +" : "",
+                liveProgress.volumeDelta.toLocaleString(),
+                " kg vs last"
+              ]
+            }
+          ) : liveProgress.repsDelta !== null && liveProgress.repsDelta !== 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "span",
+            {
+              className: `rounded-full border px-2.5 py-0.5 text-[10.5px] font-mono font-bold ${liveProgress.repsDelta > 0 ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-mist text-ink-soft border-line"}`,
+              children: [
+                liveProgress.repsDelta > 0 ? "🔥 +" : "",
+                liveProgress.repsDelta,
+                " reps vs last"
+              ]
+            }
+          )
+        ] }),
+        !isEditing && lastSessionLog && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-3.5 rounded-2xl border border-teal/25 bg-teal-soft/30 px-3.5 py-2.5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 mb-1", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono text-[10.5px] font-bold text-teal-dark uppercase tracking-wider", children: [
               "Last time · ",
@@ -6245,7 +6579,7 @@ function WorkoutLogModal({
                 "button",
                 {
                   type: "button",
-                  onClick: () => setWorkoutSets([{ weight: "", reps: "" }]),
+                  onClick: handleClearSets,
                   className: "rounded-lg bg-paper border border-line px-2 py-0.5 text-[10.5px] font-semibold text-ink-soft hover:text-ink transition",
                   children: "Clear"
                 }
@@ -6289,6 +6623,19 @@ function WorkoutLogModal({
                     restCuePrefs.keepScreenAwake ? "Awake" : "Sleep OK"
                   ]
                 }
+              ),
+              showAddedWeight && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => {
+                    triggerHaptic("light");
+                    setShowPlateCalc((prev) => !prev);
+                  },
+                  className: `rounded-lg px-2 py-0.5 text-[10px] font-mono font-semibold border transition cursor-pointer ${showPlateCalc ? "bg-violet-soft text-violet border-violet/35" : "bg-paper text-ink-soft border-line hover:text-ink"}`,
+                  title: "Barbell plate loading calculator",
+                  children: "🏋️ Plates"
+                }
               )
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-1", children: REST_PRESETS_SEC.map((sec) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -6304,6 +6651,64 @@ function WorkoutLogModal({
               },
               sec
             )) })
+          ] }),
+          showPlateCalc && showAddedWeight && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2.5 pt-2.5 border-t border-line/70 flex flex-col gap-2", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 flex-wrap", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] font-semibold text-ink-soft", children: "Target kg" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "input",
+                  {
+                    type: "number",
+                    inputMode: "decimal",
+                    step: "any",
+                    min: "0",
+                    value: plateTargetInput,
+                    placeholder: String(liveProgress.maxWeight || 60),
+                    onChange: (e) => setPlateTargetInput(e.target.value),
+                    className: "w-20 rounded-lg border border-line bg-paper px-2 py-0.5 text-xs font-mono text-ink focus:outline-none focus:border-violet"
+                  }
+                )
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10.5px] text-ink-faint", children: "Bar:" }),
+                BAR_WEIGHT_OPTIONS_KG.map((barKg) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => setPlateBarKg(barKg),
+                    className: `rounded-lg px-2 py-0.5 text-[10.5px] font-mono font-semibold border transition ${plateBarKg === barKg ? "bg-violet text-white border-violet" : "bg-paper text-ink-soft border-line hover:border-violet/40"}`,
+                    children: barKg === 0 ? "None" : `${barKg}kg`
+                  },
+                  barKg
+                ))
+              ] })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 flex-wrap bg-paper/80 rounded-xl border border-line/70 px-2.5 py-2", children: [
+              plateBreakdown.isBarOnly ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] font-mono text-ink-soft", children: plateBarKg > 0 ? `Empty ${plateBarKg}kg bar (no plates needed)` : "Enter target weight > 0" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 flex-wrap", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[10.5px] font-mono font-bold text-ink-faint uppercase", children: "Per side:" }),
+                plateBreakdown.perSide.map(({ plate, count }) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "span",
+                  {
+                    className: "rounded-lg bg-violet-soft/80 border border-violet/25 px-2 py-0.5 text-[11px] font-mono font-bold text-violet",
+                    children: [
+                      plate,
+                      "kg",
+                      count > 1 ? ` ×${count}` : ""
+                    ]
+                  },
+                  plate
+                ))
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[10.5px] font-mono text-ink-faint", children: [
+                "Total: ",
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { className: "text-ink", children: [
+                  plateBreakdown.loadedWeight,
+                  "kg"
+                ] }),
+                plateBreakdown.remainder > 0 ? ` (-${plateBreakdown.remainder}kg)` : ""
+              ] })
+            ] })
           ] }),
           showCueSettings && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2.5 pt-2.5 border-t border-line/70 flex flex-col gap-2", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 flex-wrap", children: [
@@ -6348,7 +6753,7 @@ function WorkoutLogModal({
                 ),
                 "Auto-start (",
                 restCuePrefs.defaultRestSec,
-                "s) on + Add set"
+                "s) when ticking a set ✓"
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "button",
@@ -6426,58 +6831,157 @@ function WorkoutLogModal({
             ) })
           ] })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit, className: "flex flex-col gap-3", children: [
-          workoutSets.map((set, sIdx) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-xs font-mono font-bold w-10 flex-none text-ink-soft", children: [
-              "Set ",
-              sIdx + 1
-            ] }),
-            showAddedWeight && /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "input",
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit, className: "flex flex-col gap-2.5", children: [
+          workoutSets.map((set, sIdx) => {
+            var _a;
+            const prevSet = !isEditing ? (_a = lastSessionLog == null ? void 0 : lastSessionLog.setsData) == null ? void 0 : _a[sIdx] : null;
+            const isDone = Boolean(set.done);
+            const isWarmup = Boolean(set.warmup);
+            return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "div",
               {
-                type: "number",
-                inputMode: "decimal",
-                step: "any",
-                min: "0",
-                placeholder: isBodyweight ? "+Wt (kg)" : "Weight (kg)",
-                value: set.weight,
-                onChange: (e) => {
-                  setWorkoutSets(
-                    (prev) => prev.map((item, idx) => idx === sIdx ? { ...item, weight: e.target.value } : item)
-                  );
-                },
-                className: "flex-1 min-w-0 bg-mist border border-line rounded-xl px-3 py-2 text-base sm:text-sm text-ink focus:outline-none focus:border-teal focus:bg-paper transition"
-              }
-            ),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "input",
-              {
-                type: "number",
-                inputMode: "numeric",
-                min: "1",
-                placeholder: "Reps",
-                value: set.reps,
-                onChange: (e) => {
-                  setWorkoutSets(
-                    (prev) => prev.map((item, idx) => idx === sIdx ? { ...item, reps: e.target.value } : item)
-                  );
-                },
-                className: "flex-1 min-w-0 bg-mist border border-line rounded-xl px-3 py-2 text-base sm:text-sm text-ink focus:outline-none focus:border-teal focus:bg-paper transition",
-                required: true
-              }
-            ),
-            workoutSets.length > 1 && /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "button",
-              {
-                type: "button",
-                onClick: () => setWorkoutSets((prev) => prev.filter((_, i) => i !== sIdx)),
-                className: "text-coral font-bold px-2 py-1 flex-none",
-                "aria-label": `Remove set ${sIdx + 1}`,
-                children: "✕"
-              }
-            )
-          ] }, sIdx)),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2", children: [
+                className: `rounded-2xl border p-2.5 transition-all ${isDone ? "border-emerald-300/80 bg-emerald-50/35" : isWarmup ? "border-amber/35 bg-amber-soft/20" : "border-line/80 bg-mist/30"}`,
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 mb-1.5", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "button",
+                        {
+                          type: "button",
+                          onClick: () => handleToggleWarmup(sIdx),
+                          className: `rounded-lg px-2 py-0.5 text-[10.5px] font-mono font-bold border transition active:scale-95 ${isWarmup ? "bg-amber-soft text-amber-dark border-amber/40" : isDone ? "bg-emerald-600 text-white border-emerald-600" : "bg-paper text-ink-soft border-line hover:border-teal/40"}`,
+                          title: "Tap to toggle Warmup (W) vs Working set",
+                          children: isWarmup ? "W · Warmup" : setLabels[sIdx]
+                        }
+                      ),
+                      prevSet && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                        "button",
+                        {
+                          type: "button",
+                          onClick: () => handleApplyPrevSet(sIdx, prevSet),
+                          className: "text-[10.5px] font-mono text-ink-faint hover:text-teal-dark truncate transition",
+                          title: "Tap to fill previous set values",
+                          children: [
+                            "Prev: ",
+                            prevSet.weight ? `${prevSet.weight}kg × ` : "",
+                            prevSet.reps,
+                            "r"
+                          ]
+                        }
+                      )
+                    ] }),
+                    workoutSets.length > 1 && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      "button",
+                      {
+                        type: "button",
+                        onClick: () => {
+                          triggerHaptic("light");
+                          setWorkoutSets((prev) => prev.filter((_, i) => i !== sIdx));
+                        },
+                        className: "text-ink-faint hover:text-coral font-bold text-xs px-1.5 py-0.5 rounded-lg transition flex-none",
+                        "aria-label": `Remove set ${sIdx + 1}`,
+                        children: "✕"
+                      }
+                    )
+                  ] }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 min-w-0", children: [
+                    showAddedWeight && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center flex-1 min-w-0 rounded-xl border border-line bg-paper overflow-hidden focus-within:border-teal", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "button",
+                        {
+                          type: "button",
+                          onClick: () => handleStepWeight(sIdx, -1),
+                          className: "w-8 h-10 flex items-center justify-center text-ink-soft hover:bg-mist active:bg-line font-bold text-base flex-none transition",
+                          "aria-label": `Decrease weight for set ${sIdx + 1}`,
+                          children: "−"
+                        }
+                      ),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "input",
+                        {
+                          type: "number",
+                          inputMode: "decimal",
+                          step: "any",
+                          min: "0",
+                          placeholder: "kg",
+                          value: set.weight,
+                          onChange: (e) => {
+                            setWorkoutSets(
+                              (prev) => prev.map((item, idx) => idx === sIdx ? { ...item, weight: e.target.value } : item)
+                            );
+                          },
+                          className: "w-full min-w-0 bg-transparent px-1 py-2 text-center font-mono font-semibold text-base sm:text-sm text-ink focus:outline-none"
+                        }
+                      ),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "button",
+                        {
+                          type: "button",
+                          onClick: () => handleStepWeight(sIdx, 1),
+                          className: "w-8 h-10 flex items-center justify-center text-ink-soft hover:bg-mist active:bg-line font-bold text-base flex-none transition",
+                          "aria-label": `Increase weight for set ${sIdx + 1}`,
+                          children: "+"
+                        }
+                      )
+                    ] }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center flex-1 min-w-0 rounded-xl border border-line bg-paper overflow-hidden focus-within:border-teal", children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "button",
+                        {
+                          type: "button",
+                          onClick: () => handleStepReps(sIdx, -1),
+                          className: "w-8 h-10 flex items-center justify-center text-ink-soft hover:bg-mist active:bg-line font-bold text-base flex-none transition",
+                          "aria-label": `Decrease reps for set ${sIdx + 1}`,
+                          children: "−"
+                        }
+                      ),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "input",
+                        {
+                          type: "number",
+                          inputMode: "numeric",
+                          min: "1",
+                          placeholder: "Reps",
+                          value: set.reps,
+                          onChange: (e) => {
+                            setWorkoutSets(
+                              (prev) => prev.map((item, idx) => idx === sIdx ? { ...item, reps: e.target.value } : item)
+                            );
+                          },
+                          className: "w-full min-w-0 bg-transparent px-1 py-2 text-center font-mono font-semibold text-base sm:text-sm text-ink focus:outline-none",
+                          required: true
+                        }
+                      ),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(
+                        "button",
+                        {
+                          type: "button",
+                          onClick: () => handleStepReps(sIdx, 1),
+                          className: "w-8 h-10 flex items-center justify-center text-ink-soft hover:bg-mist active:bg-line font-bold text-base flex-none transition",
+                          "aria-label": `Increase reps for set ${sIdx + 1}`,
+                          children: "+"
+                        }
+                      )
+                    ] }),
+                    !isEditing && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      "button",
+                      {
+                        type: "button",
+                        onClick: () => handleToggleSetDone(sIdx),
+                        "aria-pressed": isDone,
+                        "aria-label": isDone ? `Uncheck set ${sIdx + 1}` : `Complete set ${sIdx + 1} and start rest`,
+                        title: isDone ? "Set done" : "Mark set done (starts rest timer)",
+                        className: `w-10 h-10 rounded-xl border font-bold text-base flex items-center justify-center flex-none transition active:scale-90 ${isDone ? "bg-emerald-500 border-emerald-500 text-white shadow-xs" : "bg-paper border-line text-ink-faint hover:border-teal hover:text-teal"}`,
+                        children: "✓"
+                      }
+                    )
+                  ] })
+                ]
+              },
+              sIdx
+            );
+          }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 pt-0.5", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(
               "button",
               {
@@ -6488,16 +6992,18 @@ function WorkoutLogModal({
               }
             ),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono text-[11px] text-ink-faint", children: [
-              sessionTotals.sets,
+              !isEditing && liveProgress.completedSetsCount > 0 ? `${liveProgress.completedSetsCount}/${liveProgress.totalSetsCount} ✓ · ` : "",
+              liveProgress.workingSetsCount,
               " ",
-              sessionTotals.sets === 1 ? "set" : "sets",
-              " · ",
-              sessionTotals.totalReps,
+              liveProgress.workingSetsCount === 1 ? "set" : "sets",
+              " ·",
+              " ",
+              liveProgress.totalReps,
               " reps",
-              sessionTotals.totalVolume > 0 ? ` · ${sessionTotals.totalVolume.toLocaleString()} kg` : ""
+              liveProgress.totalVolume > 0 ? ` · ${liveProgress.totalVolume.toLocaleString()} kg` : ""
             ] })
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 pt-3 border-t border-line mt-1", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 pt-3 border-t border-line mt-1 flex-wrap sm:flex-nowrap", children: [
             isEditing && onDeleteLog && /* @__PURE__ */ jsxRuntimeExports.jsx(
               "button",
               {
@@ -6512,11 +7018,30 @@ function WorkoutLogModal({
               {
                 type: "button",
                 onClick: onClose,
-                className: "flex-1 py-2.5 bg-mist rounded-xl text-sm font-semibold active:scale-95 transition",
+                className: "px-4 py-2.5 bg-mist text-ink-soft hover:text-ink rounded-xl text-sm font-semibold active:scale-95 transition",
                 children: "Cancel"
               }
             ),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
+            !isEditing && nextExerciseTask && onSaveAndNext ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "submit",
+                  className: "flex-1 py-2.5 bg-teal-soft text-teal-dark border border-teal/30 hover:bg-teal/15 rounded-xl text-sm font-semibold active:scale-95 transition",
+                  children: "Save"
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "button",
+                  onClick: (e) => onSaveAndNext(e, nextExerciseTask),
+                  className: "flex-[1.3] py-2.5 px-3 bg-teal text-white rounded-xl text-sm font-semibold active:scale-95 transition shadow-xs truncate",
+                  title: `Save and jump straight to ${nextExerciseTask.content}`,
+                  children: "Save & Next →"
+                }
+              )
+            ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
               "button",
               {
                 type: "submit",
@@ -6843,6 +7368,255 @@ function HabitHistoryModal({
             children: "Close"
           }
         ) })
+      ] })
+    }
+  );
+}
+const SESSION_STORAGE_KEY = "dayboard_workout_session_v1";
+const formatDuration = (totalSec) => {
+  const safe = Math.max(0, Math.floor(totalSec));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor(safe % 3600 / 60);
+  const secs = safe % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+};
+const loadSessionState = (dateStr) => {
+  try {
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return { date: dateStr, running: false, startedAtMs: null, accumulatedSec: 0 };
+    const parsed = JSON.parse(raw);
+    if ((parsed == null ? void 0 : parsed.date) !== dateStr) {
+      return { date: dateStr, running: false, startedAtMs: null, accumulatedSec: 0 };
+    }
+    return {
+      date: dateStr,
+      running: Boolean(parsed.running),
+      startedAtMs: Number.isFinite(parsed.startedAtMs) ? parsed.startedAtMs : null,
+      accumulatedSec: Number.isFinite(parsed.accumulatedSec) ? Math.max(0, parsed.accumulatedSec) : 0
+    };
+  } catch {
+    return { date: dateStr, running: false, startedAtMs: null, accumulatedSec: 0 };
+  }
+};
+const saveSessionState = (state) => {
+  try {
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+  }
+};
+const computeElapsedSeconds = (state, nowMs = Date.now()) => {
+  if (!state) return 0;
+  if (state.running && Number.isFinite(state.startedAtMs)) {
+    return state.accumulatedSec + Math.max(0, Math.floor((nowMs - state.startedAtMs) / 1e3));
+  }
+  return state.accumulatedSec || 0;
+};
+function WorkoutSessionBanner({
+  currentDate,
+  pendingWorkouts = [],
+  completedWorkoutsToday = [],
+  onStartExercise
+}) {
+  const [session, setSession] = reactExports.useState(() => loadSessionState(currentDate));
+  const [nowMs, setNowMs] = reactExports.useState(() => Date.now());
+  reactExports.useEffect(() => {
+    setSession((prev) => prev.date === currentDate ? prev : loadSessionState(currentDate));
+  }, [currentDate]);
+  reactExports.useEffect(() => {
+    if (!session.running) return;
+    const tick = () => setNowMs(Date.now());
+    tick();
+    const id = window.setInterval(tick, 1e3);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [session.running]);
+  const updateSession = (updater) => {
+    setSession((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      saveSessionState(next);
+      return next;
+    });
+  };
+  const startSessionClock = () => {
+    setNowMs(Date.now());
+    updateSession((prev) => {
+      if (prev.running) return prev;
+      return {
+        ...prev,
+        date: currentDate,
+        running: true,
+        startedAtMs: Date.now()
+      };
+    });
+  };
+  const toggleSessionClock = () => {
+    triggerHaptic("light");
+    const now = Date.now();
+    setNowMs(now);
+    updateSession((prev) => {
+      if (prev.running) {
+        const elapsed = computeElapsedSeconds(prev, now);
+        return { date: currentDate, running: false, startedAtMs: null, accumulatedSec: elapsed };
+      }
+      return { ...prev, date: currentDate, running: true, startedAtMs: now };
+    });
+  };
+  const resetSessionClock = () => {
+    triggerHaptic("light");
+    updateSession({ date: currentDate, running: false, startedAtMs: null, accumulatedSec: 0 });
+  };
+  const todayStats = reactExports.useMemo(() => {
+    let sets = 0;
+    let reps = 0;
+    let volume = 0;
+    completedWorkoutsToday.forEach((task) => {
+      const logsToday = getWorkoutLogs(task).filter((l) => (l == null ? void 0 : l.date) === currentDate);
+      logsToday.forEach((log) => {
+        (log.setsData || []).forEach((s) => {
+          const r = parseFloat(s == null ? void 0 : s.reps) || 0;
+          const w = parseFloat(s == null ? void 0 : s.weight) || 0;
+          sets += 1;
+          reps += r;
+          if (w > 0 && r > 0) volume += w * r;
+        });
+      });
+    });
+    return {
+      sets,
+      reps,
+      volume: Math.round(volume)
+    };
+  }, [completedWorkoutsToday, currentDate]);
+  const totalExercises = pendingWorkouts.length + completedWorkoutsToday.length;
+  const completedCount = completedWorkoutsToday.length;
+  const progressPct = totalExercises > 0 ? Math.round(completedCount / totalExercises * 100) : 0;
+  const allDone = totalExercises > 0 && pendingWorkouts.length === 0;
+  const nextExercise = pendingWorkouts[0] || null;
+  const elapsedSec = computeElapsedSeconds(session, nowMs);
+  reactExports.useEffect(() => {
+    if (allDone && session.running) {
+      const now = Date.now();
+      updateSession(
+        (prev) => prev.running ? {
+          date: currentDate,
+          running: false,
+          startedAtMs: null,
+          accumulatedSec: computeElapsedSeconds(prev, now)
+        } : prev
+      );
+    }
+  }, [allDone]);
+  if (totalExercises === 0 && elapsedSec === 0) return null;
+  const handleLaunchNext = () => {
+    if (!nextExercise) return;
+    triggerHaptic("light");
+    if (!session.running && elapsedSec === 0) {
+      startSessionClock();
+    }
+    onStartExercise == null ? void 0 : onStartExercise(nextExercise);
+  };
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "div",
+    {
+      className: `rounded-2xl border p-3.5 sm:p-4 transition-all ${allDone ? "border-emerald-300/80 bg-emerald-50/45" : "border-teal/30 bg-teal-soft/25"}`,
+      children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col sm:flex-row sm:items-center justify-between gap-3", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 flex-wrap", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "span",
+              {
+                className: `inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider ${allDone ? "bg-emerald-600 text-white" : session.running ? "bg-teal text-white" : "bg-paper border border-teal/30 text-teal-dark"}`,
+                children: [
+                  session.running && !allDone && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "w-1.5 h-1.5 rounded-full bg-white animate-pulse" }),
+                  allDone ? "Workout Complete" : session.running ? "Live Session" : "Today’s Workout"
+                ]
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono text-xs font-extrabold text-ink", children: [
+              completedCount,
+              "/",
+              totalExercises,
+              " done"
+            ] }),
+            elapsedSec > 0 || session.running ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono text-xs font-bold text-teal-dark", children: [
+              "· ⏱ ",
+              formatDuration(elapsedSec)
+            ] }) : null
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2 flex items-center gap-2", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-1.5 flex-1 rounded-full bg-paper/80 border border-line/60 overflow-hidden", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "div",
+              {
+                className: `h-full rounded-full transition-all duration-500 ${allDone ? "bg-emerald-500" : "bg-teal"}`,
+                style: { width: `${progressPct}%` }
+              }
+            ) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono text-[10.5px] font-bold text-ink-soft flex-none", children: [
+              progressPct,
+              "%"
+            ] })
+          ] }),
+          todayStats.sets > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11px] text-ink-soft", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+              todayStats.sets,
+              " sets"
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+              "· ",
+              todayStats.reps,
+              " reps"
+            ] }),
+            todayStats.volume > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+              "· ",
+              todayStats.volume.toLocaleString(),
+              " kg lifted"
+            ] })
+          ] })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 flex-wrap sm:flex-nowrap flex-none", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "button",
+              onClick: toggleSessionClock,
+              className: "h-9 px-3 rounded-xl bg-paper border border-line text-ink font-semibold text-xs hover:bg-mist transition active:scale-95 whitespace-nowrap",
+              title: session.running ? "Pause workout timer" : "Start workout timer",
+              children: session.running ? "⏸ Pause" : elapsedSec > 0 ? "▶ Resume" : "⏱ Start Clock"
+            }
+          ),
+          elapsedSec > 0 && !session.running && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "button",
+              onClick: resetSessionClock,
+              className: "h-9 px-2.5 rounded-xl bg-paper border border-line text-ink-soft hover:text-ink font-semibold text-xs transition active:scale-95",
+              title: "Reset workout timer",
+              children: "Reset"
+            }
+          ),
+          nextExercise && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: handleLaunchNext,
+              className: "h-9 px-3.5 rounded-xl bg-teal text-white font-semibold text-xs hover:opacity-95 shadow-2xs transition active:scale-95 inline-flex items-center gap-1.5 max-w-[200px]",
+              title: `Log ${nextExercise.content}`,
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex-none", children: completedCount === 0 ? "▶ Start:" : "▶ Next:" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "truncate", children: nextExercise.content })
+              ]
+            }
+          )
+        ] })
       ] })
     }
   );
@@ -10933,14 +11707,14 @@ function ShortcutsHelpModal({ isOpen, onClose }) {
     }
   );
 }
-const AddTaskModal = reactExports.lazy(() => __vitePreload(() => import("./AddTaskModal-D3TU0lxA.js"), true ? __vite__mapDeps([0,1,2]) : void 0));
-const TemplateManager = reactExports.lazy(() => __vitePreload(() => import("./TemplateManager-DftA3mS4.js"), true ? __vite__mapDeps([3,1,2]) : void 0));
-const ExerciseManager = reactExports.lazy(() => __vitePreload(() => import("./ExerciseManager-CcoaSM_5.js"), true ? __vite__mapDeps([4,1,2]) : void 0));
-const MedicineManager = reactExports.lazy(() => __vitePreload(() => import("./MedicineManager-BlzX6wNC.js"), true ? __vite__mapDeps([5,1,2]) : void 0));
-const RewardsDashboard = reactExports.lazy(() => __vitePreload(() => import("./RewardsDashboard-XXQB3woQ.js"), true ? __vite__mapDeps([6,1,2]) : void 0));
-const LinksView = reactExports.lazy(() => __vitePreload(() => import("./LinksView-CQlnziEN.js"), true ? __vite__mapDeps([7,1,2]) : void 0));
-const WatchlistView = reactExports.lazy(() => __vitePreload(() => import("./WatchlistView-D8GPZkqb.js"), true ? __vite__mapDeps([8,1,2]) : void 0));
-const AparReportModal = reactExports.lazy(() => __vitePreload(() => import("./AparReportModal-DzYIXTes.js"), true ? __vite__mapDeps([9,1,2]) : void 0));
+const AddTaskModal = reactExports.lazy(() => __vitePreload(() => import("./AddTaskModal-CffpfMhq.js"), true ? __vite__mapDeps([0,1,2]) : void 0));
+const TemplateManager = reactExports.lazy(() => __vitePreload(() => import("./TemplateManager-35rymqQO.js"), true ? __vite__mapDeps([3,1,2]) : void 0));
+const ExerciseManager = reactExports.lazy(() => __vitePreload(() => import("./ExerciseManager-qa8qx7Wc.js"), true ? __vite__mapDeps([4,1,2]) : void 0));
+const MedicineManager = reactExports.lazy(() => __vitePreload(() => import("./MedicineManager-hhRAK2ux.js"), true ? __vite__mapDeps([5,1,2]) : void 0));
+const RewardsDashboard = reactExports.lazy(() => __vitePreload(() => import("./RewardsDashboard-DXMUl_Oc.js"), true ? __vite__mapDeps([6,1,2]) : void 0));
+const LinksView = reactExports.lazy(() => __vitePreload(() => import("./LinksView-Y_WnxViE.js"), true ? __vite__mapDeps([7,1,2]) : void 0));
+const WatchlistView = reactExports.lazy(() => __vitePreload(() => import("./WatchlistView-BOFrgRz5.js"), true ? __vite__mapDeps([8,1,2]) : void 0));
+const AparReportModal = reactExports.lazy(() => __vitePreload(() => import("./AparReportModal-BXbzJY6s.js"), true ? __vite__mapDeps([9,1,2]) : void 0));
 const COLUMN_META = {
   today: { title: "Today", icon: "☀️", Icon: Sun, themeColor: "#6C5CE7", pageBg: "bg-[#F7F6FF]" },
   work: { title: "Work", icon: "💼", Icon: Briefcase, themeColor: "#F2A93B", pageBg: "bg-[#FFFDF9]" },
@@ -11037,7 +11811,8 @@ function TaskBoard({ user }) {
   const [workoutLogTask, setWorkoutLogTask] = reactExports.useState(null);
   const [workoutLogDate, setWorkoutLogDate] = reactExports.useState(null);
   const [editingWorkoutLogIndex, setEditingWorkoutLogIndex] = reactExports.useState(null);
-  const [workoutSets, setWorkoutSets] = reactExports.useState([{ weight: "", reps: "" }]);
+  const [workoutSets, setWorkoutSets] = reactExports.useState([{ weight: "", reps: "", done: false, warmup: false }]);
+  const [workoutDraftRestored, setWorkoutDraftRestored] = reactExports.useState(false);
   const [habitLogTask, setHabitLogTask] = reactExports.useState(null);
   const [habitLogDate, setHabitLogDate] = reactExports.useState(() => formatLocalDate(/* @__PURE__ */ new Date()));
   const [editingHabitLogIndex, setEditingHabitLogIndex] = reactExports.useState(null);
@@ -11348,6 +12123,34 @@ function TaskBoard({ user }) {
       exerciseId: workoutLogTask.exerciseId
     });
   }, [workoutLogTask, editingWorkoutLogIndex, tasks, workoutLogDate]);
+  const workoutModalAnalysis = reactExports.useMemo(() => {
+    if (!workoutLogTask) return null;
+    return computeWorkoutAnalysis(workoutLogTask.content, tasks, workoutLogTask.exerciseId);
+  }, [workoutLogTask, tasks]);
+  const pendingWorkoutsToday = reactExports.useMemo(() => {
+    return allActiveRootTasks.filter((task) => {
+      if (task.column !== "workout") return false;
+      if (task.frequency && task.frequency !== "One Time") {
+        return isTaskActiveOnDate(task, todayDate);
+      }
+      if (task.startDate) {
+        const parsedStart = parseLocalDate(task.startDate);
+        if (parsedStart && todayDate < parsedStart) return false;
+      }
+      return true;
+    });
+  }, [allActiveRootTasks, todayDate]);
+  const completedWorkoutsToday = reactExports.useMemo(() => {
+    return tasks.filter(
+      (task) => !task.isDeleted && !task.parentId && getWorkoutLogs(task).some((log) => log.date === currentDate)
+    );
+  }, [tasks, currentDate]);
+  const nextWorkoutTaskForModal = reactExports.useMemo(() => {
+    if (!workoutLogTask || editingWorkoutLogIndex !== null || workoutLogDate !== currentDate) {
+      return null;
+    }
+    return pendingWorkoutsToday.find((t) => t.id !== workoutLogTask.id) || null;
+  }, [workoutLogTask, editingWorkoutLogIndex, workoutLogDate, currentDate, pendingWorkoutsToday]);
   const existingTitles = reactExports.useMemo(
     () => [
       ...new Set(
@@ -11400,7 +12203,7 @@ Continue?`
   const handleExportExcel = async () => {
     try {
       const { exportBackupToExcel } = await __vitePreload(async () => {
-        const { exportBackupToExcel: exportBackupToExcel2 } = await import("./excelBackup-Dx9dvEPr.js");
+        const { exportBackupToExcel: exportBackupToExcel2 } = await import("./excelBackup-BYB52bOU.js");
         return { exportBackupToExcel: exportBackupToExcel2 };
       }, true ? __vite__mapDeps([10,2,1]) : void 0);
       await exportBackupToExcel({
@@ -11424,7 +12227,7 @@ Continue?`
     if (!file) return;
     try {
       const { importBackupFromExcel } = await __vitePreload(async () => {
-        const { importBackupFromExcel: importBackupFromExcel2 } = await import("./excelBackup-Dx9dvEPr.js");
+        const { importBackupFromExcel: importBackupFromExcel2 } = await import("./excelBackup-BYB52bOU.js");
         return { importBackupFromExcel: importBackupFromExcel2 };
       }, true ? __vite__mapDeps([10,2,1]) : void 0);
       const result = await importBackupFromExcel(
@@ -11639,7 +12442,6 @@ Continue?`
     }
   };
   const handleComplete = async (taskId) => {
-    var _a2;
     if (completingIdsRef.current.has(taskId)) return;
     const task = tasks.find((t) => t.id === taskId);
     if (!task) return;
@@ -11668,17 +12470,7 @@ Continue?`
       return;
     }
     if (task.column === "workout") {
-      const targetDate = formatLocalDate(/* @__PURE__ */ new Date());
-      const prevLog = getLastExerciseLog(task.content, tasks, {
-        beforeDate: targetDate,
-        exerciseId: task.exerciseId
-      });
-      setWorkoutLogTask(task);
-      setWorkoutLogDate(targetDate);
-      setEditingWorkoutLogIndex(null);
-      setWorkoutSets(
-        ((_a2 = prevLog == null ? void 0 : prevLog.setsData) == null ? void 0 : _a2.length) ? prevLog.setsData.map((s) => ({ weight: s.weight ?? "", reps: s.reps ?? "" })) : [{ weight: "", reps: "" }]
-      );
+      openWorkoutLogForTask(task, formatLocalDate(/* @__PURE__ */ new Date()));
       return;
     }
     if (task.column === "habit") {
@@ -11778,26 +12570,50 @@ Continue?`
     setWorkoutLogTask(null);
     setWorkoutLogDate(null);
     setEditingWorkoutLogIndex(null);
-    setWorkoutSets([{ weight: "", reps: "" }]);
+    setWorkoutDraftRestored(false);
+    setWorkoutSets([{ weight: "", reps: "", done: false, warmup: false }]);
   };
-  const handleOpenLogForDate = (task, dateStr) => {
+  const openWorkoutLogForTask = (task, dateStr) => {
     var _a2;
+    if (!task) return;
+    const targetDate = dateStr || formatLocalDate(/* @__PURE__ */ new Date());
+    const savedDraft = loadWorkoutDraft(task.id, targetDate);
+    setWorkoutLogTask(task);
+    setWorkoutLogDate(targetDate);
+    setEditingWorkoutLogIndex(null);
+    if (savedDraft == null ? void 0 : savedDraft.length) {
+      setWorkoutDraftRestored(true);
+      setWorkoutSets(savedDraft);
+      return;
+    }
     const prevLog = getLastExerciseLog(task.content, tasks, {
-      beforeDate: dateStr,
+      beforeDate: targetDate,
       exerciseId: task.exerciseId
     });
-    setWorkoutLogTask(task);
-    setWorkoutLogDate(dateStr);
-    setEditingWorkoutLogIndex(null);
+    setWorkoutDraftRestored(false);
     setWorkoutSets(
-      ((_a2 = prevLog == null ? void 0 : prevLog.setsData) == null ? void 0 : _a2.length) ? prevLog.setsData.map((s) => ({ weight: s.weight ?? "", reps: s.reps ?? "" })) : [{ weight: "", reps: "" }]
+      ((_a2 = prevLog == null ? void 0 : prevLog.setsData) == null ? void 0 : _a2.length) ? prevLog.setsData.map((s) => ({
+        weight: s.weight ?? "",
+        reps: s.reps ?? "",
+        done: false,
+        warmup: Boolean(s.warmup)
+      })) : [{ weight: "", reps: "", done: false, warmup: false }]
     );
+  };
+  const handleOpenLogForDate = (task, dateStr) => {
+    openWorkoutLogForTask(task, dateStr);
   };
   const handleOpenEditWorkoutLog = ({ task, log, logIndex }) => {
     setWorkoutLogTask(task);
     setWorkoutLogDate((log == null ? void 0 : log.date) || currentDate);
     setEditingWorkoutLogIndex(logIndex);
-    const initialSets = Array.isArray(log == null ? void 0 : log.setsData) && log.setsData.length > 0 ? log.setsData.map((s) => ({ weight: s.weight ?? "", reps: s.reps ?? "" })) : [{ weight: "", reps: "" }];
+    setWorkoutDraftRestored(false);
+    const initialSets = Array.isArray(log == null ? void 0 : log.setsData) && log.setsData.length > 0 ? log.setsData.map((s) => ({
+      weight: s.weight ?? "",
+      reps: s.reps ?? "",
+      done: false,
+      warmup: Boolean(s.warmup)
+    })) : [{ weight: "", reps: "", done: false, warmup: false }];
     setWorkoutSets(initialSets);
   };
   const handleDeleteWorkoutLog = async () => {
@@ -11820,12 +12636,22 @@ Continue?`
     });
     closeWorkoutLogModal();
   };
-  const saveWorkoutLogAndComplete = async (e) => {
-    e.preventDefault();
+  const saveWorkoutLogAndComplete = async (e, { nextTask = null } = {}) => {
+    if (e == null ? void 0 : e.preventDefault) e.preventDefault();
     if (!workoutLogTask) return;
+    const sanitizedSets = (workoutSets || []).slice(0, 50).map((s) => ({
+      weight: (s == null ? void 0 : s.weight) ?? "",
+      reps: (s == null ? void 0 : s.reps) ?? "",
+      ...(s == null ? void 0 : s.warmup) ? { warmup: true } : {}
+    }));
+    const hasValidReps = sanitizedSets.some((s) => Number(s.reps) > 0);
+    if (!hasValidReps) {
+      showToast("Enter reps for at least one set before saving.", { type: "error" });
+      return;
+    }
     const todayStr = formatLocalDate(/* @__PURE__ */ new Date());
     const targetDateStr = workoutLogDate || todayStr;
-    const updatedLog = { date: targetDateStr, setsData: workoutSets };
+    const updatedLog = { date: targetDateStr, setsData: sanitizedSets };
     const existingWorkoutLogs = [...getWorkoutLogs(workoutLogTask)];
     const completedTaskId = workoutLogTask.id;
     if (editingWorkoutLogIndex !== null) {
@@ -11834,10 +12660,11 @@ Continue?`
         (latest, entry) => (entry.date || "") >= (latest.date || "") ? entry : latest
       );
       await updateDoc(doc(db, "tasks", completedTaskId), {
-        workoutMetrics: latestMetrics2,
+        workoutMetrics: { date: latestMetrics2.date, setsData: latestMetrics2.setsData },
         workoutLogs: existingWorkoutLogs,
         lastActionAt: Date.now()
       });
+      clearWorkoutDraft(completedTaskId, targetDateStr);
       closeWorkoutLogModal();
       return;
     }
@@ -11855,11 +12682,16 @@ Continue?`
         reminderAt: getNextReminderAt(workoutLogTask, todayStr)
       } : {},
       lastActionAt: Date.now(),
-      workoutMetrics: latestMetrics,
+      workoutMetrics: { date: latestMetrics.date, setsData: latestMetrics.setsData },
       workoutLogs: nextLogs
     });
+    clearWorkoutDraft(completedTaskId, targetDateStr);
     triggerHaptic("success");
-    closeWorkoutLogModal();
+    if (nextTask) {
+      openWorkoutLogForTask(nextTask, targetDateStr);
+    } else {
+      closeWorkoutLogModal();
+    }
     const awardRes = await awardUserXP(user.uid, "workout_logged", 30, completedTaskId, {
       dedupeTaskId: isLoggingToday
     });
@@ -13013,24 +13845,35 @@ Cancel = delete the whole repeating task`
                                 )
                               ] })
                             ] }),
-                            activeTab === "workout" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
-                              daysSinceLastWorkout !== 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                                "span",
+                            activeTab === "workout" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+                                daysSinceLastWorkout !== 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                                  "span",
+                                  {
+                                    className: `inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-mono font-semibold whitespace-nowrap ${daysSinceLastWorkout === null ? "bg-mist text-ink-soft border-line" : daysSinceLastWorkout === 1 ? "bg-teal-soft/60 text-teal-dark border-teal/25" : daysSinceLastWorkout <= 3 ? "bg-amber-soft/80 text-amber-dark border-amber/30" : "bg-coral-soft text-coral border-coral/25"}`,
+                                    children: daysSinceLastWorkout === null ? "No workout logged yet" : `${daysSinceLastWorkout} ${daysSinceLastWorkout === 1 ? "day" : "days"} since last workout`
+                                  }
+                                ),
+                                /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                                  "button",
+                                  {
+                                    onClick: handleShiftWorkoutSchedule,
+                                    className: "inline-flex items-center gap-1.5 text-[11.5px] sm:text-xs font-semibold px-3 py-1 rounded-full bg-teal-soft text-teal-dark border border-teal/25 hover:bg-teal hover:text-white transition active:scale-95 whitespace-nowrap",
+                                    children: [
+                                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "⏩" }),
+                                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sm:hidden", children: "Shift +1 day" }),
+                                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "hidden sm:inline", children: "Shift Workout Schedule by 1 Day" })
+                                    ]
+                                  }
+                                )
+                              ] }),
+                              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                                WorkoutSessionBanner,
                                 {
-                                  className: `inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-mono font-semibold whitespace-nowrap ${daysSinceLastWorkout === null ? "bg-mist text-ink-soft border-line" : daysSinceLastWorkout === 1 ? "bg-teal-soft/60 text-teal-dark border-teal/25" : daysSinceLastWorkout <= 3 ? "bg-amber-soft/80 text-amber-dark border-amber/30" : "bg-coral-soft text-coral border-coral/25"}`,
-                                  children: daysSinceLastWorkout === null ? "No workout logged yet" : `${daysSinceLastWorkout} ${daysSinceLastWorkout === 1 ? "day" : "days"} since last workout`
-                                }
-                              ),
-                              /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                                "button",
-                                {
-                                  onClick: handleShiftWorkoutSchedule,
-                                  className: "inline-flex items-center gap-1.5 text-[11.5px] sm:text-xs font-semibold px-3 py-1 rounded-full bg-teal-soft text-teal-dark border border-teal/25 hover:bg-teal hover:text-white transition active:scale-95 whitespace-nowrap",
-                                  children: [
-                                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "⏩" }),
-                                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sm:hidden", children: "Shift +1 day" }),
-                                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "hidden sm:inline", children: "Shift Workout Schedule by 1 Day" })
-                                  ]
+                                  currentDate,
+                                  pendingWorkouts: pendingWorkoutsToday,
+                                  completedWorkoutsToday,
+                                  onStartExercise: (task) => openWorkoutLogForTask(task, currentDate)
                                 }
                               )
                             ] }),
@@ -13448,9 +14291,13 @@ Cancel = delete the whole repeating task`
                   logDate: workoutLogDate,
                   isEditing: editingWorkoutLogIndex !== null,
                   lastSessionLog: lastSessionLogForModal,
+                  exerciseAnalysis: workoutModalAnalysis,
+                  nextExerciseTask: nextWorkoutTaskForModal,
+                  draftRestored: workoutDraftRestored,
                   workoutSets,
                   setWorkoutSets,
                   onSubmit: saveWorkoutLogAndComplete,
+                  onSaveAndNext: (e, nextTask) => saveWorkoutLogAndComplete(e, { nextTask }),
                   onDeleteLog: handleDeleteWorkoutLog,
                   onClose: closeWorkoutLogModal
                 }

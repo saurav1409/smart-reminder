@@ -36,11 +36,15 @@ import {
 } from '../recurrence.js';
 import {
   buildMonthCalendarCells,
+  calculatePlateBreakdown,
   computeWorkoutAnalysis,
   estimateOneRepMax,
+  evaluateLiveSetProgress,
+  formatCompactWorkoutPreview,
   getDaysSinceExerciseLastLogged,
   getDaysSinceLastWorkout,
   getLastExerciseLog,
+  getNextOverloadSuggestion,
   getWorkoutDaySummary,
 } from './workoutUtils.js';
 import { getHomeCalendarDaySummary } from './calendarUtils.js';
@@ -1817,3 +1821,92 @@ test('Excel backup round-trips Work tasks, Officer links, progressNotes, tags, a
   assert.equal(remapped.watchlist[0].data.userRating, 10);
   assert.deepEqual(remapped.watchlist[0].data.seasonEpisodes, [10, 10, 10, 10, 10, 13]);
 });
+
+test('mid-workout helpers compute barbell plate breakdowns, compact previews, live PRs, and overload targets', () => {
+  // 85kg on a 20kg Olympic bar => 32.5kg per side => 25 + 5 + 2.5
+  const plates85 = calculatePlateBreakdown(85, 20);
+  assert.equal(plates85.isBarOnly, false);
+  assert.equal(plates85.loadedWeight, 85);
+  assert.equal(plates85.remainder, 0);
+  assert.deepEqual(plates85.perSide, [
+    { plate: 25, count: 1 },
+    { plate: 5, count: 1 },
+    { plate: 2.5, count: 1 },
+  ]);
+
+  // Empty bar only (or lighter than bar)
+  const barOnly = calculatePlateBreakdown(20, 20);
+  assert.equal(barOnly.isBarOnly, true);
+  assert.deepEqual(barOnly.perSide, []);
+  const tooLight = calculatePlateBreakdown(15, 20);
+  assert.equal(tooLight.isBarOnly, true);
+  assert.equal(tooLight.loadedWeight, 20);
+
+  // Compact preview skips warmup sets and summarizes uniform sets cleanly
+  assert.equal(
+    formatCompactWorkoutPreview({
+      date: '2026-12-10',
+      setsData: [
+        { weight: '20', reps: '12', warmup: true },
+        { weight: '60', reps: '10' },
+        { weight: '60', reps: '10' },
+        { weight: '60', reps: '10' },
+      ],
+    }),
+    '3 × 10 @ 60kg'
+  );
+  assert.equal(
+    formatCompactWorkoutPreview({
+      date: '2026-12-10',
+      setsData: [
+        { weight: '', reps: '20' },
+        { weight: '', reps: '18' },
+      ],
+    }),
+    '2 sets · 38 reps'
+  );
+  assert.equal(formatCompactWorkoutPreview(null), '');
+
+  // Live PR and progressive overload detection against historical analysis & last session
+  const lastBench = {
+    date: '2026-12-05',
+    setsData: [
+      { weight: '65', reps: '8' },
+      { weight: '65', reps: '8' },
+    ],
+  };
+  const benchAnalysis = {
+    totalSessions: 2,
+    hasWeightedData: true,
+    prs: {
+      bestWeight: { value: 65, date: '2026-12-05' },
+      best1RM: { value: 82.3, date: '2026-12-05' },
+      bestVolume: { value: 1080, date: '2026-12-01' },
+      bestSetReps: { value: 10, date: '2026-12-01' },
+      bestReps: { value: 18, date: '2026-12-01' },
+    },
+  };
+  const livePR = evaluateLiveSetProgress(
+    [
+      { weight: '40', reps: '10', warmup: true },
+      { weight: '67.5', reps: '8', done: true },
+      { weight: '67.5', reps: '8', done: true },
+    ],
+    benchAnalysis,
+    lastBench
+  );
+  assert.equal(livePR.isNewWeightPR, true);
+  assert.equal(livePR.isNew1RMPR, true);
+  assert.equal(livePR.completedSetsCount, 2);
+  assert.equal(livePR.volumeDelta, 40); // 67.5*16 = 1080 vs 65*16 = 1040
+
+  // Progressive overload suggestion
+  const weightedHint = getNextOverloadSuggestion(lastBench, false);
+  assert.match(weightedHint, /67\.5kg|× 9/);
+  const bwHint = getNextOverloadSuggestion(
+    { date: '2026-12-06', setsData: [{ weight: '', reps: '20' }, { weight: '', reps: '18' }] },
+    true
+  );
+  assert.match(bwHint, /40\+/);
+});
+

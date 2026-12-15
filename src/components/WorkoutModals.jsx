@@ -10,10 +10,59 @@ import {
   triggerHaptic,
   triggerNativeVibration,
 } from '../utils/androidWidgetBridge';
+import {
+  calculatePlateBreakdown,
+  evaluateLiveSetProgress,
+  getNextOverloadSuggestion,
+} from '../utils/workoutUtils';
 
 const REST_PRESETS_SEC = [60, 90, 120, 180];
+const BAR_WEIGHT_OPTIONS_KG = [20, 15, 10, 0];
 const REST_CUE_STORAGE_KEY = 'dayboard_rest_cue_prefs_v1';
 const REST_NOTIF_ID = 'rest_timer';
+const WORKOUT_DRAFT_PREFIX = 'dayboard_workout_draft_v1_';
+
+export const getWorkoutDraftKey = (taskId, dateStr) =>
+  `${WORKOUT_DRAFT_PREFIX}${taskId || 'unknown'}_${dateStr || 'today'}`;
+
+export const loadWorkoutDraft = (taskId, dateStr) => {
+  if (!taskId) return null;
+  try {
+    const raw = localStorage.getItem(getWorkoutDraftKey(taskId, dateStr));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed?.sets) || parsed.sets.length === 0) return null;
+    return parsed.sets.map((s) => ({
+      weight: s?.weight ?? '',
+      reps: s?.reps ?? '',
+      done: Boolean(s?.done),
+      warmup: Boolean(s?.warmup),
+    }));
+  } catch {
+    return null;
+  }
+};
+
+export const saveWorkoutDraft = (taskId, dateStr, sets) => {
+  if (!taskId || !Array.isArray(sets)) return;
+  try {
+    localStorage.setItem(
+      getWorkoutDraftKey(taskId, dateStr),
+      JSON.stringify({ updatedAt: Date.now(), sets })
+    );
+  } catch {
+    // Ignore storage write failures
+  }
+};
+
+export const clearWorkoutDraft = (taskId, dateStr) => {
+  if (!taskId) return;
+  try {
+    localStorage.removeItem(getWorkoutDraftKey(taskId, dateStr));
+  } catch {
+    // Ignore storage errors
+  }
+};
 const SOUND_DURATION_OPTIONS = [
   { label: 'Off', sec: 0 },
   { label: '0.5s', sec: 0.5 },
@@ -33,7 +82,7 @@ const VIBRATION_DURATION_OPTIONS = [
 const DEFAULT_REST_CUE_PREFS = {
   soundDurationSec: 1.5,
   vibrationDurationSec: 1.5,
-  autoStartRest: false,
+  autoStartRest: true,
   defaultRestSec: 90,
   keepScreenAwake: true,
 };
@@ -56,7 +105,10 @@ const loadRestCuePrefs = () => {
         parsed?.vibrationDurationSec,
         DEFAULT_REST_CUE_PREFS.vibrationDurationSec
       ),
-      autoStartRest: Boolean(parsed?.autoStartRest),
+      autoStartRest:
+        typeof parsed?.autoStartRest === 'boolean'
+          ? parsed.autoStartRest
+          : DEFAULT_REST_CUE_PREFS.autoStartRest,
       defaultRestSec:
         Number.isFinite(savedDefault) && savedDefault >= 15 && savedDefault <= 600
           ? Math.round(savedDefault)
@@ -618,15 +670,22 @@ export function WorkoutLogModal({
   logDate = null,
   isEditing = false,
   lastSessionLog = null,
+  exerciseAnalysis = null,
+  nextExerciseTask = null,
+  draftRestored = false,
   workoutSets,
   setWorkoutSets,
   onSubmit,
+  onSaveAndNext = null,
   onDeleteLog,
   onClose,
 }) {
   const isBodyweight = (task?.workoutType || 'bodyweight') === 'bodyweight';
   const hasAnyWeightValue = workoutSets.some((s) => String(s.weight ?? '').trim() !== '');
   const [showAddedWeight, setShowAddedWeight] = useState(!isBodyweight || hasAnyWeightValue);
+  const [showPlateCalc, setShowPlateCalc] = useState(false);
+  const [plateBarKg, setPlateBarKg] = useState(20);
+  const [plateTargetInput, setPlateTargetInput] = useState('');
 
   // Built-in rest timer state
   const [restCuePrefs, setRestCuePrefs] = useState(loadRestCuePrefs);
@@ -797,16 +856,24 @@ export function WorkoutLogModal({
     playRestCompleteCue(restCuePrefs, () => setIsTestingCue(false));
   };
 
+  // Auto-save in-progress sets so accidental modal closes or app switches never lose mid-workout sets.
+  useEffect(() => {
+    if (!task || isEditing) return;
+    const hasMeaningfulInput = workoutSets.some(
+      (s) => s?.done || s?.warmup || String(s?.reps ?? '').trim() !== '' || String(s?.weight ?? '').trim() !== ''
+    );
+    if (hasMeaningfulInput) {
+      saveWorkoutDraft(task.id, logDate, workoutSets);
+    }
+  }, [task, logDate, isEditing, workoutSets]);
+
   const handleAddSet = () => {
     triggerHaptic('light');
     const prev = workoutSets[workoutSets.length - 1];
     setWorkoutSets((sets) => [
       ...sets,
-      { weight: prev?.weight ?? '', reps: prev?.reps ?? '' },
+      { weight: prev?.weight ?? '', reps: prev?.reps ?? '', done: false, warmup: false },
     ]);
-    if (restCuePrefsRef.current.autoStartRest) {
-      startRestTimer(restCuePrefsRef.current.defaultRestSec || 90);
-    }
   };
 
   const handleCopyLastSession = () => {
@@ -815,6 +882,8 @@ export function WorkoutLogModal({
     const copied = lastSessionLog.setsData.map((s) => ({
       weight: s.weight ?? '',
       reps: s.reps ?? '',
+      done: false,
+      warmup: Boolean(s.warmup),
     }));
     setWorkoutSets(copied);
     if (copied.some((s) => String(s.weight ?? '').trim() !== '')) {
@@ -822,21 +891,96 @@ export function WorkoutLogModal({
     }
   };
 
-  const sessionTotals = useMemo(() => {
-    let totalReps = 0;
-    let totalVolume = 0;
-    workoutSets.forEach((s) => {
-      const r = parseFloat(s.reps) || 0;
-      const w = parseFloat(s.weight) || 0;
-      totalReps += r;
-      if (w > 0 && r > 0) totalVolume += w * r;
-    });
-    return {
-      sets: workoutSets.length,
-      totalReps,
-      totalVolume: Math.round(totalVolume * 10) / 10,
-    };
-  }, [workoutSets]);
+  const handleClearSets = () => {
+    triggerHaptic('light');
+    if (task && !isEditing) {
+      clearWorkoutDraft(task.id, logDate);
+    }
+    setWorkoutSets([{ weight: '', reps: '', done: false, warmup: false }]);
+  };
+
+  const handleStepReps = (sIdx, delta) => {
+    triggerHaptic('light');
+    setWorkoutSets((prev) =>
+      prev.map((item, idx) => {
+        if (idx !== sIdx) return item;
+        const current = parseInt(item.reps, 10);
+        const base = Number.isFinite(current) ? current : 0;
+        const next = Math.max(1, base + delta);
+        return { ...item, reps: String(next) };
+      })
+    );
+  };
+
+  const handleStepWeight = (sIdx, direction) => {
+    triggerHaptic('light');
+    setWorkoutSets((prev) =>
+      prev.map((item, idx) => {
+        if (idx !== sIdx) return item;
+        const current = parseFloat(item.weight);
+        const base = Number.isFinite(current) ? current : 0;
+        const step = base >= 20 || (base === 0 && !isBodyweight) ? 2.5 : 1;
+        const next = Math.max(0, Math.round((base + direction * step) * 10) / 10);
+        return { ...item, weight: next === 0 ? '' : String(next) };
+      })
+    );
+  };
+
+  const handleToggleSetDone = (sIdx) => {
+    const wasDone = Boolean(workoutSets[sIdx]?.done);
+    const nextDone = !wasDone;
+    triggerHaptic(nextDone ? 'success' : 'light');
+    setWorkoutSets((prev) =>
+      prev.map((item, idx) => (idx === sIdx ? { ...item, done: nextDone } : item))
+    );
+    if (nextDone && restCuePrefsRef.current.autoStartRest) {
+      startRestTimer(restCuePrefsRef.current.defaultRestSec || 90);
+    }
+  };
+
+  const handleToggleWarmup = (sIdx) => {
+    triggerHaptic('light');
+    setWorkoutSets((prev) =>
+      prev.map((item, idx) => (idx === sIdx ? { ...item, warmup: !item.warmup } : item))
+    );
+  };
+
+  const handleApplyPrevSet = (sIdx, prevSet) => {
+    if (!prevSet) return;
+    triggerHaptic('light');
+    setWorkoutSets((prev) =>
+      prev.map((item, idx) =>
+        idx === sIdx
+          ? { ...item, weight: prevSet.weight ?? '', reps: prevSet.reps ?? '' }
+          : item
+      )
+    );
+    if (String(prevSet.weight ?? '').trim() !== '') {
+      setShowAddedWeight(true);
+    }
+  };
+
+  const liveProgress = useMemo(
+    () => evaluateLiveSetProgress(workoutSets, exerciseAnalysis, lastSessionLog),
+    [workoutSets, exerciseAnalysis, lastSessionLog]
+  );
+
+  const overloadHint = useMemo(
+    () => (!isEditing ? getNextOverloadSuggestion(lastSessionLog, isBodyweight) : ''),
+    [isEditing, lastSessionLog, isBodyweight]
+  );
+
+  const effectivePlateTarget = useMemo(() => {
+    const manual = parseFloat(plateTargetInput);
+    if (Number.isFinite(manual) && manual > 0) return manual;
+    if (liveProgress.maxWeight > 0) return liveProgress.maxWeight;
+    return 60;
+  }, [plateTargetInput, liveProgress.maxWeight]);
+
+  const plateBreakdown = useMemo(
+    () => calculatePlateBreakdown(effectivePlateTarget, plateBarKg),
+    [effectivePlateTarget, plateBarKg]
+  );
 
   const restProgressPct =
     restDuration > 0 && restRemaining > 0
@@ -845,19 +989,41 @@ export function WorkoutLogModal({
         ? 100
         : 0;
 
+  // Number working sets cleanly (1, 2, 3...) while warmups show "W"
+  let workingCounter = 0;
+  const setLabels = workoutSets.map((s) => {
+    if (s?.warmup) return 'W';
+    workingCounter += 1;
+    return `Set ${workingCounter}`;
+  });
+
+  const hasLiveBadges =
+    liveProgress.isNewWeightPR ||
+    liveProgress.isNew1RMPR ||
+    liveProgress.isNewRepsPR ||
+    (liveProgress.volumeDelta !== null && liveProgress.volumeDelta !== 0) ||
+    (liveProgress.repsDelta !== null && liveProgress.repsDelta !== 0);
+
   return (
     <ModalShell
       isOpen={Boolean(task)}
       onClose={onClose}
       ariaLabel={isEditing ? 'Edit workout log' : 'Log workout sets'}
-      maxWidthClass="max-w-md"
-      cardClassName="max-h-[90vh] overflow-y-auto"
+      maxWidthClass="max-w-lg"
+      cardClassName="max-h-[92vh] overflow-y-auto"
     >
-      <div className="mb-4">
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-[10px] uppercase tracking-widest text-teal font-bold block">
-            {logDate ? `Workout · ${logDate}` : 'Workout'} · {isBodyweight ? 'Bodyweight' : 'Weighted'}
-          </span>
+      <div className="mb-3.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[10px] uppercase tracking-widest text-teal font-bold block">
+              {logDate ? `Workout · ${logDate}` : 'Workout'} · {isBodyweight ? 'Bodyweight' : 'Weighted'}
+            </span>
+            {draftRestored && !isEditing && (
+              <span className="rounded-full bg-amber-soft border border-amber/30 px-2 py-0.5 text-[9.5px] font-mono font-bold text-amber-dark">
+                Draft restored
+              </span>
+            )}
+          </div>
           {isBodyweight && (
             <button
               type="button"
@@ -875,15 +1041,66 @@ export function WorkoutLogModal({
         <h3 className="font-display font-bold text-lg text-ink m-0 mt-0.5">
           {isEditing ? `Edit Log: ${task?.content || ''}` : `Log Sets: ${task?.content || ''}`}
         </h3>
-        <p className="text-xs text-ink-faint mt-1 m-0">
-          {showAddedWeight
-            ? 'Record weight and reps for each set completed.'
-            : 'Record reps completed for each bodyweight set.'}
-        </p>
+        {overloadHint ? (
+          <p className="text-[11.5px] text-teal-dark font-medium mt-1 m-0">
+            🎯 {overloadHint}
+          </p>
+        ) : (
+          <p className="text-xs text-ink-faint mt-1 m-0">
+            Tap ✓ after each set to check it off and start your rest timer.
+          </p>
+        )}
       </div>
 
+      {/* Live PR & Overload Delta Strip */}
+      {!isEditing && hasLiveBadges && (
+        <div className="mb-3 flex flex-wrap items-center gap-1.5">
+          {liveProgress.isNewWeightPR && (
+            <span className="rounded-full bg-amber-soft border border-amber/40 px-2.5 py-0.5 text-[10.5px] font-mono font-bold text-amber-dark">
+              🏆 New Weight PR ({liveProgress.maxWeight}kg)
+            </span>
+          )}
+          {liveProgress.isNew1RMPR && (
+            <span className="rounded-full bg-violet-soft border border-violet/30 px-2.5 py-0.5 text-[10.5px] font-mono font-bold text-violet">
+              ⚡ New Est. 1RM ({liveProgress.bestEst1RM}kg)
+            </span>
+          )}
+          {!liveProgress.isNewWeightPR && !liveProgress.isNew1RMPR && liveProgress.isNewRepsPR && (
+            <span className="rounded-full bg-amber-soft border border-amber/40 px-2.5 py-0.5 text-[10.5px] font-mono font-bold text-amber-dark">
+              🏆 New Reps PR ({liveProgress.totalReps}r)
+            </span>
+          )}
+          {liveProgress.volumeDelta !== null && liveProgress.volumeDelta !== 0 ? (
+            <span
+              className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-mono font-bold ${
+                liveProgress.volumeDelta > 0
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-mist text-ink-soft border-line'
+              }`}
+            >
+              {liveProgress.volumeDelta > 0 ? '🔥 +' : ''}
+              {liveProgress.volumeDelta.toLocaleString()} kg vs last
+            </span>
+          ) : (
+            liveProgress.repsDelta !== null &&
+            liveProgress.repsDelta !== 0 && (
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-mono font-bold ${
+                  liveProgress.repsDelta > 0
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-mist text-ink-soft border-line'
+                }`}
+              >
+                {liveProgress.repsDelta > 0 ? '🔥 +' : ''}
+                {liveProgress.repsDelta} reps vs last
+              </span>
+            )
+          )}
+        </div>
+      )}
+
       {!isEditing && lastSessionLog && (
-        <div className="mb-4 rounded-2xl border border-teal/25 bg-teal-soft/30 px-3.5 py-2.5">
+        <div className="mb-3.5 rounded-2xl border border-teal/25 bg-teal-soft/30 px-3.5 py-2.5">
           <div className="flex items-center justify-between gap-2 mb-1">
             <span className="font-mono text-[10.5px] font-bold text-teal-dark uppercase tracking-wider">
               Last time · {lastSessionLog.date}
@@ -898,7 +1115,7 @@ export function WorkoutLogModal({
               </button>
               <button
                 type="button"
-                onClick={() => setWorkoutSets([{ weight: '', reps: '' }])}
+                onClick={handleClearSets}
                 className="rounded-lg bg-paper border border-line px-2 py-0.5 text-[10.5px] font-semibold text-ink-soft hover:text-ink transition"
               >
                 Clear
@@ -911,7 +1128,7 @@ export function WorkoutLogModal({
         </div>
       )}
 
-      {/* Built-in Rest Timer */}
+      {/* Built-in Rest Timer & Gym Tools */}
       <div className="mb-4 rounded-2xl border border-line bg-mist/45 px-3.5 py-2.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -946,6 +1163,23 @@ export function WorkoutLogModal({
             >
               ☀ {restCuePrefs.keepScreenAwake ? 'Awake' : 'Sleep OK'}
             </button>
+            {showAddedWeight && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setShowPlateCalc((prev) => !prev);
+                }}
+                className={`rounded-lg px-2 py-0.5 text-[10px] font-mono font-semibold border transition cursor-pointer ${
+                  showPlateCalc
+                    ? 'bg-violet-soft text-violet border-violet/35'
+                    : 'bg-paper text-ink-soft border-line hover:text-ink'
+                }`}
+                title="Barbell plate loading calculator"
+              >
+                🏋️ Plates
+              </button>
+            )}
           </div>
           <div className="flex items-center gap-1">
             {REST_PRESETS_SEC.map((sec) => (
@@ -964,6 +1198,67 @@ export function WorkoutLogModal({
             ))}
           </div>
         </div>
+
+        {showPlateCalc && showAddedWeight && (
+          <div className="mt-2.5 pt-2.5 border-t border-line/70 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-ink-soft">Target kg</span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  min="0"
+                  value={plateTargetInput}
+                  placeholder={String(liveProgress.maxWeight || 60)}
+                  onChange={(e) => setPlateTargetInput(e.target.value)}
+                  className="w-20 rounded-lg border border-line bg-paper px-2 py-0.5 text-xs font-mono text-ink focus:outline-none focus:border-violet"
+                />
+              </div>
+              <div className="flex items-center gap-1">
+                <span className="text-[10.5px] text-ink-faint">Bar:</span>
+                {BAR_WEIGHT_OPTIONS_KG.map((barKg) => (
+                  <button
+                    key={barKg}
+                    type="button"
+                    onClick={() => setPlateBarKg(barKg)}
+                    className={`rounded-lg px-2 py-0.5 text-[10.5px] font-mono font-semibold border transition ${
+                      plateBarKg === barKg
+                        ? 'bg-violet text-white border-violet'
+                        : 'bg-paper text-ink-soft border-line hover:border-violet/40'
+                    }`}
+                  >
+                    {barKg === 0 ? 'None' : `${barKg}kg`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 flex-wrap bg-paper/80 rounded-xl border border-line/70 px-2.5 py-2">
+              {plateBreakdown.isBarOnly ? (
+                <span className="text-[11px] font-mono text-ink-soft">
+                  {plateBarKg > 0 ? `Empty ${plateBarKg}kg bar (no plates needed)` : 'Enter target weight > 0'}
+                </span>
+              ) : (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[10.5px] font-mono font-bold text-ink-faint uppercase">Per side:</span>
+                  {plateBreakdown.perSide.map(({ plate, count }) => (
+                    <span
+                      key={plate}
+                      className="rounded-lg bg-violet-soft/80 border border-violet/25 px-2 py-0.5 text-[11px] font-mono font-bold text-violet"
+                    >
+                      {plate}kg{count > 1 ? ` ×${count}` : ''}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <span className="text-[10.5px] font-mono text-ink-faint">
+                Total: <strong className="text-ink">{plateBreakdown.loadedWeight}kg</strong>
+                {plateBreakdown.remainder > 0 ? ` (-${plateBreakdown.remainder}kg)` : ''}
+              </span>
+            </div>
+          </div>
+        )}
 
         {showCueSettings && (
           <div className="mt-2.5 pt-2.5 border-t border-line/70 flex flex-col gap-2">
@@ -1018,7 +1313,7 @@ export function WorkoutLogModal({
                   }}
                   className="rounded accent-teal"
                 />
-                Auto-start ({restCuePrefs.defaultRestSec}s) on + Add set
+                Auto-start ({restCuePrefs.defaultRestSec}s) when ticking a set ✓
               </label>
 
               <button
@@ -1099,54 +1394,156 @@ export function WorkoutLogModal({
         )}
       </div>
 
-      <form onSubmit={onSubmit} className="flex flex-col gap-3">
-        {workoutSets.map((set, sIdx) => (
-          <div key={sIdx} className="flex items-center gap-2 min-w-0">
-            <span className="text-xs font-mono font-bold w-10 flex-none text-ink-soft">Set {sIdx + 1}</span>
-            {showAddedWeight && (
-              <input
-                type="number"
-                inputMode="decimal"
-                step="any"
-                min="0"
-                placeholder={isBodyweight ? '+Wt (kg)' : 'Weight (kg)'}
-                value={set.weight}
-                onChange={(e) => {
-                  setWorkoutSets((prev) =>
-                    prev.map((item, idx) => (idx === sIdx ? { ...item, weight: e.target.value } : item))
-                  );
-                }}
-                className="flex-1 min-w-0 bg-mist border border-line rounded-xl px-3 py-2 text-base sm:text-sm text-ink focus:outline-none focus:border-teal focus:bg-paper transition"
-              />
-            )}
-            <input
-              type="number"
-              inputMode="numeric"
-              min="1"
-              placeholder="Reps"
-              value={set.reps}
-              onChange={(e) => {
-                setWorkoutSets((prev) =>
-                  prev.map((item, idx) => (idx === sIdx ? { ...item, reps: e.target.value } : item))
-                );
-              }}
-              className="flex-1 min-w-0 bg-mist border border-line rounded-xl px-3 py-2 text-base sm:text-sm text-ink focus:outline-none focus:border-teal focus:bg-paper transition"
-              required
-            />
-            {workoutSets.length > 1 && (
-              <button
-                type="button"
-                onClick={() => setWorkoutSets((prev) => prev.filter((_, i) => i !== sIdx))}
-                className="text-coral font-bold px-2 py-1 flex-none"
-                aria-label={`Remove set ${sIdx + 1}`}
-              >
-                ✕
-              </button>
-            )}
-          </div>
-        ))}
+      <form onSubmit={onSubmit} className="flex flex-col gap-2.5">
+        {workoutSets.map((set, sIdx) => {
+          const prevSet = !isEditing ? lastSessionLog?.setsData?.[sIdx] : null;
+          const isDone = Boolean(set.done);
+          const isWarmup = Boolean(set.warmup);
 
-        <div className="flex items-center justify-between gap-2">
+          return (
+            <div
+              key={sIdx}
+              className={`rounded-2xl border p-2.5 transition-all ${
+                isDone
+                  ? 'border-emerald-300/80 bg-emerald-50/35'
+                  : isWarmup
+                    ? 'border-amber/35 bg-amber-soft/20'
+                    : 'border-line/80 bg-mist/30'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleWarmup(sIdx)}
+                    className={`rounded-lg px-2 py-0.5 text-[10.5px] font-mono font-bold border transition active:scale-95 ${
+                      isWarmup
+                        ? 'bg-amber-soft text-amber-dark border-amber/40'
+                        : isDone
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-paper text-ink-soft border-line hover:border-teal/40'
+                    }`}
+                    title="Tap to toggle Warmup (W) vs Working set"
+                  >
+                    {isWarmup ? 'W · Warmup' : setLabels[sIdx]}
+                  </button>
+                  {prevSet && (
+                    <button
+                      type="button"
+                      onClick={() => handleApplyPrevSet(sIdx, prevSet)}
+                      className="text-[10.5px] font-mono text-ink-faint hover:text-teal-dark truncate transition"
+                      title="Tap to fill previous set values"
+                    >
+                      Prev: {prevSet.weight ? `${prevSet.weight}kg × ` : ''}{prevSet.reps}r
+                    </button>
+                  )}
+                </div>
+                {workoutSets.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setWorkoutSets((prev) => prev.filter((_, i) => i !== sIdx));
+                    }}
+                    className="text-ink-faint hover:text-coral font-bold text-xs px-1.5 py-0.5 rounded-lg transition flex-none"
+                    aria-label={`Remove set ${sIdx + 1}`}
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 min-w-0">
+                {showAddedWeight && (
+                  <div className="flex items-center flex-1 min-w-0 rounded-xl border border-line bg-paper overflow-hidden focus-within:border-teal">
+                    <button
+                      type="button"
+                      onClick={() => handleStepWeight(sIdx, -1)}
+                      className="w-8 h-10 flex items-center justify-center text-ink-soft hover:bg-mist active:bg-line font-bold text-base flex-none transition"
+                      aria-label={`Decrease weight for set ${sIdx + 1}`}
+                    >
+                      −
+                    </button>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="any"
+                      min="0"
+                      placeholder="kg"
+                      value={set.weight}
+                      onChange={(e) => {
+                        setWorkoutSets((prev) =>
+                          prev.map((item, idx) => (idx === sIdx ? { ...item, weight: e.target.value } : item))
+                        );
+                      }}
+                      className="w-full min-w-0 bg-transparent px-1 py-2 text-center font-mono font-semibold text-base sm:text-sm text-ink focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleStepWeight(sIdx, 1)}
+                      className="w-8 h-10 flex items-center justify-center text-ink-soft hover:bg-mist active:bg-line font-bold text-base flex-none transition"
+                      aria-label={`Increase weight for set ${sIdx + 1}`}
+                    >
+                      +
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex items-center flex-1 min-w-0 rounded-xl border border-line bg-paper overflow-hidden focus-within:border-teal">
+                  <button
+                    type="button"
+                    onClick={() => handleStepReps(sIdx, -1)}
+                    className="w-8 h-10 flex items-center justify-center text-ink-soft hover:bg-mist active:bg-line font-bold text-base flex-none transition"
+                    aria-label={`Decrease reps for set ${sIdx + 1}`}
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min="1"
+                    placeholder="Reps"
+                    value={set.reps}
+                    onChange={(e) => {
+                      setWorkoutSets((prev) =>
+                        prev.map((item, idx) => (idx === sIdx ? { ...item, reps: e.target.value } : item))
+                      );
+                    }}
+                    className="w-full min-w-0 bg-transparent px-1 py-2 text-center font-mono font-semibold text-base sm:text-sm text-ink focus:outline-none"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleStepReps(sIdx, 1)}
+                    className="w-8 h-10 flex items-center justify-center text-ink-soft hover:bg-mist active:bg-line font-bold text-base flex-none transition"
+                    aria-label={`Increase reps for set ${sIdx + 1}`}
+                  >
+                    +
+                  </button>
+                </div>
+
+                {!isEditing && (
+                  <button
+                    type="button"
+                    onClick={() => handleToggleSetDone(sIdx)}
+                    aria-pressed={isDone}
+                    aria-label={isDone ? `Uncheck set ${sIdx + 1}` : `Complete set ${sIdx + 1} and start rest`}
+                    title={isDone ? 'Set done' : 'Mark set done (starts rest timer)'}
+                    className={`w-10 h-10 rounded-xl border font-bold text-base flex items-center justify-center flex-none transition active:scale-90 ${
+                      isDone
+                        ? 'bg-emerald-500 border-emerald-500 text-white shadow-xs'
+                        : 'bg-paper border-line text-ink-faint hover:border-teal hover:text-teal'
+                    }`}
+                  >
+                    ✓
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+
+        <div className="flex items-center justify-between gap-2 pt-0.5">
           <button
             type="button"
             onClick={handleAddSet}
@@ -1155,12 +1552,16 @@ export function WorkoutLogModal({
             + Add another set
           </button>
           <span className="font-mono text-[11px] text-ink-faint">
-            {sessionTotals.sets} {sessionTotals.sets === 1 ? 'set' : 'sets'} · {sessionTotals.totalReps} reps
-            {sessionTotals.totalVolume > 0 ? ` · ${sessionTotals.totalVolume.toLocaleString()} kg` : ''}
+            {!isEditing && liveProgress.completedSetsCount > 0
+              ? `${liveProgress.completedSetsCount}/${liveProgress.totalSetsCount} ✓ · `
+              : ''}
+            {liveProgress.workingSetsCount} {liveProgress.workingSetsCount === 1 ? 'set' : 'sets'} ·{' '}
+            {liveProgress.totalReps} reps
+            {liveProgress.totalVolume > 0 ? ` · ${liveProgress.totalVolume.toLocaleString()} kg` : ''}
           </span>
         </div>
 
-        <div className="flex items-center gap-2 pt-3 border-t border-line mt-1">
+        <div className="flex items-center gap-2 pt-3 border-t border-line mt-1 flex-wrap sm:flex-nowrap">
           {isEditing && onDeleteLog && (
             <button
               type="button"
@@ -1173,16 +1574,35 @@ export function WorkoutLogModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 py-2.5 bg-mist rounded-xl text-sm font-semibold active:scale-95 transition"
+            className="px-4 py-2.5 bg-mist text-ink-soft hover:text-ink rounded-xl text-sm font-semibold active:scale-95 transition"
           >
             Cancel
           </button>
-          <button
-            type="submit"
-            className="flex-1 py-2.5 bg-teal text-white rounded-xl text-sm font-semibold active:scale-95 transition"
-          >
-            {isEditing ? 'Save Changes' : 'Save Workout'}
-          </button>
+          {!isEditing && nextExerciseTask && onSaveAndNext ? (
+            <>
+              <button
+                type="submit"
+                className="flex-1 py-2.5 bg-teal-soft text-teal-dark border border-teal/30 hover:bg-teal/15 rounded-xl text-sm font-semibold active:scale-95 transition"
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                onClick={(e) => onSaveAndNext(e, nextExerciseTask)}
+                className="flex-[1.3] py-2.5 px-3 bg-teal text-white rounded-xl text-sm font-semibold active:scale-95 transition shadow-xs truncate"
+                title={`Save and jump straight to ${nextExerciseTask.content}`}
+              >
+                Save &amp; Next →
+              </button>
+            </>
+          ) : (
+            <button
+              type="submit"
+              className="flex-1 py-2.5 bg-teal text-white rounded-xl text-sm font-semibold active:scale-95 transition"
+            >
+              {isEditing ? 'Save Changes' : 'Save Workout'}
+            </button>
+          )}
         </div>
       </form>
     </ModalShell>

@@ -295,3 +295,193 @@ export function computeWorkoutAnalysis(exerciseName, tasks = [], exerciseId = nu
     },
   };
 }
+
+export const STANDARD_PLATES_KG = [25, 20, 15, 10, 5, 2.5, 1.25];
+
+/**
+ * Calculates the barbell plates needed per side to reach `targetWeightKg`
+ * given a bar weight (`20`, `15`, `10`, or `0` for total-only).
+ */
+export function calculatePlateBreakdown(
+  targetWeightKg,
+  barWeightKg = 20,
+  availablePlates = STANDARD_PLATES_KG
+) {
+  const target = Number(targetWeightKg);
+  const bar = Math.max(0, Number(barWeightKg) || 0);
+  if (!Number.isFinite(target) || target <= 0) {
+    return { perSide: [], loadedWeight: bar, remainder: 0, isBarOnly: true };
+  }
+  if (target <= bar) {
+    return { perSide: [], loadedWeight: bar, remainder: 0, isBarOnly: true };
+  }
+
+  let remainingPerSide = (target - bar) / 2;
+  const perSide = [];
+  const sortedPlates = [...availablePlates].filter((p) => p > 0).sort((a, b) => b - a);
+
+  for (const plate of sortedPlates) {
+    if (remainingPerSide + 1e-6 >= plate) {
+      const count = Math.floor((remainingPerSide + 1e-6) / plate);
+      if (count > 0) {
+        perSide.push({ plate, count });
+        remainingPerSide = Math.max(0, Math.round((remainingPerSide - count * plate) * 1000) / 1000);
+      }
+    }
+  }
+
+  const platesPerSideTotal = perSide.reduce((sum, item) => sum + item.plate * item.count, 0);
+  const loadedWeight = Math.round((bar + platesPerSideTotal * 2) * 100) / 100;
+  const remainder = Math.round(Math.max(0, target - loadedWeight) * 100) / 100;
+
+  return {
+    perSide,
+    loadedWeight,
+    remainder,
+    isBarOnly: perSide.length === 0,
+  };
+}
+
+/**
+ * Summarizes a logged workout session (`{ setsData }`) into a compact 1-line
+ * card preview like `"3 × 10 @ 20kg"` or `"3 sets · 42 reps"`.
+ */
+export function formatCompactWorkoutPreview(lastLog) {
+  const sets = Array.isArray(lastLog?.setsData) ? lastLog.setsData : [];
+  if (sets.length === 0) return '';
+
+  const workingSets = sets.filter((s) => !s?.warmup);
+  const active = workingSets.length > 0 ? workingSets : sets;
+
+  const parsed = active
+    .map((s) => ({
+      w: parseFloat(s?.weight) || 0,
+      r: parseFloat(s?.reps) || 0,
+    }))
+    .filter((s) => s.r > 0 || s.w > 0);
+
+  if (parsed.length === 0) return '';
+
+  const allSameReps = parsed.every((s) => s.r === parsed[0].r);
+  const allSameWeight = parsed.every((s) => s.w === parsed[0].w);
+  const maxWeight = Math.max(...parsed.map((s) => s.w));
+  const totalReps = parsed.reduce((sum, s) => sum + s.r, 0);
+
+  if (allSameReps && allSameWeight) {
+    if (maxWeight > 0) {
+      return `${parsed.length} × ${parsed[0].r} @ ${maxWeight}kg`;
+    }
+    return `${parsed.length} × ${parsed[0].r} reps`;
+  }
+
+  if (maxWeight > 0) {
+    return `${parsed.length} sets · ${maxWeight}kg max · ${totalReps}r`;
+  }
+  return `${parsed.length} sets · ${totalReps} reps`;
+}
+
+/**
+ * Evaluates live sets inside WorkoutLogModal against historical PRs and the
+ * previous session to show real-time overload deltas and PR badges.
+ */
+export function evaluateLiveSetProgress(setsData = [], analysis = null, lastSessionLog = null) {
+  const safeSets = Array.isArray(setsData) ? setsData : [];
+  const nonWarmup = safeSets.filter((s) => !s?.warmup);
+  const working = nonWarmup.length > 0 ? nonWarmup : safeSets;
+
+  let totalReps = 0;
+  let totalVolume = 0;
+  let maxWeight = 0;
+  let bestEst1RM = 0;
+  let bestSetReps = 0;
+  let completedSetsCount = 0;
+
+  safeSets.forEach((s) => {
+    if (s?.done) completedSetsCount += 1;
+  });
+
+  working.forEach((s) => {
+    const w = parseFloat(s?.weight) || 0;
+    const r = parseFloat(s?.reps) || 0;
+    if (r > 0) {
+      totalReps += r;
+      if (r > bestSetReps) bestSetReps = r;
+    }
+    if (w > maxWeight) maxWeight = w;
+    if (w > 0 && r > 0) {
+      totalVolume += w * r;
+      const e1rm = estimateOneRepMax(w, r);
+      if (e1rm > bestEst1RM) bestEst1RM = e1rm;
+    }
+  });
+
+  totalVolume = Math.round(totalVolume * 10) / 10;
+
+  let prevReps = 0;
+  let prevVolume = 0;
+  let prevMaxWeight = 0;
+  const prevSets = Array.isArray(lastSessionLog?.setsData) ? lastSessionLog.setsData : [];
+  const prevWorking = prevSets.filter((s) => !s?.warmup);
+  const prevActive = prevWorking.length > 0 ? prevWorking : prevSets;
+  prevActive.forEach((s) => {
+    const w = parseFloat(s?.weight) || 0;
+    const r = parseFloat(s?.reps) || 0;
+    if (r > 0) prevReps += r;
+    if (w > prevMaxWeight) prevMaxWeight = w;
+    if (w > 0 && r > 0) prevVolume += w * r;
+  });
+  prevVolume = Math.round(prevVolume * 10) / 10;
+
+  const hasHistory = Boolean(analysis && analysis.totalSessions > 0);
+  const prs = analysis?.prs || {};
+  const isNewWeightPR = Boolean(hasHistory && maxWeight > 0 && prs.bestWeight?.value > 0 && maxWeight > prs.bestWeight.value);
+  const isNew1RMPR = Boolean(hasHistory && bestEst1RM > 0 && prs.best1RM?.value > 0 && bestEst1RM > prs.best1RM.value);
+  const isNewVolumePR = Boolean(hasHistory && totalVolume > 0 && prs.bestVolume?.value > 0 && totalVolume > prs.bestVolume.value);
+  const isNewRepsPR = Boolean(hasHistory && totalReps > 0 && prs.bestReps?.value > 0 && totalReps > prs.bestReps.value);
+
+  return {
+    totalSetsCount: safeSets.length,
+    workingSetsCount: working.length,
+    completedSetsCount,
+    totalReps,
+    totalVolume,
+    maxWeight,
+    bestEst1RM,
+    bestSetReps,
+    volumeDelta: prevVolume > 0 && totalVolume > 0 ? Math.round((totalVolume - prevVolume) * 10) / 10 : null,
+    repsDelta: prevReps > 0 && totalReps > 0 ? totalReps - prevReps : null,
+    isNewWeightPR,
+    isNew1RMPR,
+    isNewVolumePR,
+    isNewRepsPR,
+  };
+}
+
+/**
+ * Generates a concise progressive-overload target hint from the previous session.
+ */
+export function getNextOverloadSuggestion(lastSessionLog, isBodyweight = true) {
+  const prevSets = Array.isArray(lastSessionLog?.setsData) ? lastSessionLog.setsData : [];
+  const working = prevSets.filter((s) => !s?.warmup);
+  const active = working.length > 0 ? working : prevSets;
+  if (active.length === 0) return '';
+
+  const parsed = active
+    .map((s) => ({ w: parseFloat(s?.weight) || 0, r: parseFloat(s?.reps) || 0 }))
+    .filter((s) => s.r > 0);
+  if (parsed.length === 0) return '';
+
+  const maxWeight = Math.max(...parsed.map((s) => s.w));
+  const totalReps = parsed.reduce((sum, s) => sum + s.r, 0);
+
+  if (!isBodyweight || maxWeight > 0) {
+    const topSet = parsed.reduce((best, s) => (s.w > best.w || (s.w === best.w && s.r > best.r) ? s : best), parsed[0]);
+    const step = topSet.w >= 20 ? 2.5 : 1;
+    const nextWeight = Math.round((topSet.w + step) * 10) / 10;
+    return `Target: beat ${topSet.w}kg × ${topSet.r} (try ${topSet.w}kg × ${topSet.r + 1} or ${nextWeight}kg × ${topSet.r})`;
+  }
+
+  const targetReps = totalReps + Math.max(1, parsed.length);
+  return `Target: beat last time's ${totalReps} total reps (aim for ${targetReps}+)`;
+}
+
