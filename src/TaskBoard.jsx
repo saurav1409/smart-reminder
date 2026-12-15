@@ -84,6 +84,13 @@ import { useWatchlistAlerts } from './hooks/useWatchlistAlerts';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
 import { useAndroidWidgetSync } from './hooks/useAndroidWidgetSync';
 import {
+  exitAndroidApp,
+  isAndroidWidgetAvailable,
+  subscribeToAndroidBackButton,
+  syncAndroidSystemBars,
+  triggerHaptic,
+} from './utils/androidWidgetBridge';
+import {
   buildProgressNote,
   buildSnoozeDateTime,
   formatReminderLabel,
@@ -907,6 +914,10 @@ export default function TaskBoard({ user }) {
       reminderAt: reminderAt || null,
       lastActionAt: Date.now(),
     });
+    triggerHaptic('light');
+    if (reminderAt && isAndroidWidgetAvailable() && notificationPermission === 'default') {
+      requestNotificationPermission();
+    }
   };
 
   const handleClearReminder = async (taskId) => {
@@ -993,6 +1004,7 @@ export default function TaskBoard({ user }) {
 
     completingIdsRef.current.add(taskId);
     setCompletingTaskId(taskId);
+    triggerHaptic('success');
 
     setTimeout(async () => {
       try {
@@ -1197,6 +1209,7 @@ export default function TaskBoard({ user }) {
       workoutMetrics: latestMetrics,
       workoutLogs: nextLogs,
     });
+    triggerHaptic('success');
     closeWorkoutLogModal();
     const awardRes = await awardUserXP(user.uid, 'workout_logged', 30, completedTaskId, {
       dedupeTaskId: isLoggingToday,
@@ -1558,6 +1571,108 @@ export default function TaskBoard({ user }) {
     },
   });
 
+  // Smart Android back-button handler: closes top-most modal/drawer/search first,
+  // navigates back to the Today board, and requires a double-press to exit.
+  const backStateRef = useRef({});
+  const lastBackExitAtRef = useRef(0);
+  backStateRef.current = {
+    reminderModalTask,
+    isAparModalOpen,
+    historyModalExerciseName,
+    analysisWorkoutTask,
+    historyModalHabitTaskId,
+    workoutLogTask,
+    habitLogTask,
+    isModalOpen,
+    showShortcutsModal,
+    showWorkFilters,
+    showMobileCalendar,
+    isMobileMenuOpen,
+    taskSearchQuery,
+    allTasksSearchQuery,
+    currentView,
+    activeTab,
+  };
+
+  useEffect(() => {
+    return subscribeToAndroidBackButton(() => {
+      const s = backStateRef.current;
+      if (s.reminderModalTask) {
+        setReminderModalTask(null);
+        return;
+      }
+      if (s.isAparModalOpen) {
+        setIsAparModalOpen(false);
+        return;
+      }
+      if (s.historyModalExerciseName) {
+        setHistoryModalExerciseName(null);
+        return;
+      }
+      if (s.analysisWorkoutTask) {
+        setAnalysisWorkoutTask(null);
+        return;
+      }
+      if (s.historyModalHabitTaskId) {
+        setHistoryModalHabitTaskId(null);
+        return;
+      }
+      if (s.workoutLogTask) {
+        closeWorkoutLogModal();
+        return;
+      }
+      if (s.habitLogTask) {
+        closeHabitLogModal();
+        return;
+      }
+      if (s.isModalOpen) {
+        setIsModalOpen(false);
+        setTaskToEdit(null);
+        return;
+      }
+      if (s.showShortcutsModal) {
+        setShowShortcutsModal(false);
+        return;
+      }
+      if (s.showWorkFilters) {
+        setShowWorkFilters(false);
+        return;
+      }
+      if (s.showMobileCalendar) {
+        setShowMobileCalendar(false);
+        return;
+      }
+      if (s.isMobileMenuOpen) {
+        setIsMobileMenuOpen(false);
+        return;
+      }
+      if (s.taskSearchQuery) {
+        setTaskSearchQuery('');
+        return;
+      }
+      if (s.allTasksSearchQuery) {
+        setAllTasksSearchQuery('');
+        return;
+      }
+      if (s.currentView !== 'board') {
+        setCurrentView('board');
+        return;
+      }
+      if (s.activeTab !== 'today') {
+        setActiveTab('today');
+        return;
+      }
+
+      const nowMs = Date.now();
+      if (nowMs - lastBackExitAtRef.current < 2000) {
+        exitAndroidApp();
+      } else {
+        lastBackExitAtRef.current = nowMs;
+        showToast('Press back again to exit', { durationMs: 2000 });
+      }
+    });
+  }, []);
+
   // Execute interactive notification actions (Done / Snooze +1h / Mark taken / Open)
   // received either via Service Worker postMessage or via URL query params on cold launch.
   const executeNotificationAction = async ({ action, data = {} }) => {
@@ -1734,6 +1849,33 @@ export default function TaskBoard({ user }) {
     solarState.phase,
     skyPrefs.enabled
   );
+
+  // Keep Android status bar / navigation bar backdrop and icon contrast synced with
+  // Light, Dark, and Live Sky phases.
+  useEffect(() => {
+    if (!isAndroidWidgetAvailable()) return;
+    let barBg = isDarkTheme ? '#090E1E' : '#F7F6FF';
+    let darkIconsBackdrop = isDarkTheme;
+
+    if (skyPrefs.enabled) {
+      if (isDarkTheme || solarState.phase === 'night') {
+        barBg = '#141538';
+        darkIconsBackdrop = true;
+      } else if (solarState.phase === 'dawn') {
+        barBg = '#FBE0CE';
+      } else if (solarState.phase === 'morning') {
+        barBg = '#C5EAFA';
+      } else if (solarState.phase === 'midday') {
+        barBg = '#C3DBFA';
+      } else if (solarState.phase === 'sunset') {
+        barBg = '#FCE0BA';
+      } else if (solarState.phase === 'dusk') {
+        barBg = '#D0CEFA';
+      }
+    }
+
+    syncAndroidSystemBars({ isDark: darkIconsBackdrop, backgroundColor: barBg });
+  }, [isDarkTheme, skyPrefs.enabled, solarState.phase]);
 
   const boardGlassStyle = useMemo(
     () =>

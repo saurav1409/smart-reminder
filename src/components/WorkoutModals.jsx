@@ -2,13 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import CountUp from './CountUp';
 import ModalShell from './ModalShell';
 import {
+  cancelNativeNotification,
   isAndroidWidgetAvailable,
+  scheduleNativeNotification,
+  setKeepScreenAwake,
   stopNativeVibration,
+  triggerHaptic,
   triggerNativeVibration,
 } from '../utils/androidWidgetBridge';
 
 const REST_PRESETS_SEC = [60, 90, 120, 180];
 const REST_CUE_STORAGE_KEY = 'dayboard_rest_cue_prefs_v1';
+const REST_NOTIF_ID = 'rest_timer';
 const SOUND_DURATION_OPTIONS = [
   { label: 'Off', sec: 0 },
   { label: '0.5s', sec: 0.5 },
@@ -28,6 +33,9 @@ const VIBRATION_DURATION_OPTIONS = [
 const DEFAULT_REST_CUE_PREFS = {
   soundDurationSec: 1.5,
   vibrationDurationSec: 1.5,
+  autoStartRest: false,
+  defaultRestSec: 90,
+  keepScreenAwake: true,
 };
 
 const clampCueSeconds = (value, fallback) => {
@@ -41,12 +49,22 @@ const loadRestCuePrefs = () => {
     const raw = localStorage.getItem(REST_CUE_STORAGE_KEY);
     if (!raw) return DEFAULT_REST_CUE_PREFS;
     const parsed = JSON.parse(raw);
+    const savedDefault = Number(parsed?.defaultRestSec);
     return {
       soundDurationSec: clampCueSeconds(parsed?.soundDurationSec, DEFAULT_REST_CUE_PREFS.soundDurationSec),
       vibrationDurationSec: clampCueSeconds(
         parsed?.vibrationDurationSec,
         DEFAULT_REST_CUE_PREFS.vibrationDurationSec
       ),
+      autoStartRest: Boolean(parsed?.autoStartRest),
+      defaultRestSec:
+        Number.isFinite(savedDefault) && savedDefault >= 15 && savedDefault <= 600
+          ? Math.round(savedDefault)
+          : DEFAULT_REST_CUE_PREFS.defaultRestSec,
+      keepScreenAwake:
+        typeof parsed?.keepScreenAwake === 'boolean'
+          ? parsed.keepScreenAwake
+          : DEFAULT_REST_CUE_PREFS.keepScreenAwake,
     };
   } catch {
     return DEFAULT_REST_CUE_PREFS;
@@ -611,14 +629,16 @@ export function WorkoutLogModal({
   const [showAddedWeight, setShowAddedWeight] = useState(!isBodyweight || hasAnyWeightValue);
 
   // Built-in rest timer state
-  const [restDuration, setRestDuration] = useState(90);
+  const [restCuePrefs, setRestCuePrefs] = useState(loadRestCuePrefs);
+  const [restDuration, setRestDuration] = useState(() => loadRestCuePrefs().defaultRestSec || 90);
   const [restRemaining, setRestRemaining] = useState(0);
   const [restRunning, setRestRunning] = useState(false);
   const [restCompleted, setRestCompleted] = useState(false);
-  const [restCuePrefs, setRestCuePrefs] = useState(loadRestCuePrefs);
+  const [restEpoch, setRestEpoch] = useState(0);
   const [showCueSettings, setShowCueSettings] = useState(false);
   const [isTestingCue, setIsTestingCue] = useState(false);
   const timerRef = useRef(null);
+  const endsAtMsRef = useRef(0);
   const restCuePrefsRef = useRef(restCuePrefs);
   restCuePrefsRef.current = restCuePrefs;
 
@@ -630,9 +650,17 @@ export function WorkoutLogModal({
     });
   };
 
+  // Keep screen awake while logging a workout (Android FLAG_KEEP_SCREEN_ON + Web Wake Lock).
+  useEffect(() => {
+    const active = Boolean(task) && Boolean(restCuePrefs.keepScreenAwake);
+    setKeepScreenAwake('workout', active);
+    return () => setKeepScreenAwake('workout', false);
+  }, [task, restCuePrefs.keepScreenAwake]);
+
   useEffect(() => {
     if (!task) {
       stopRestCompleteCue();
+      cancelNativeNotification(REST_NOTIF_ID);
       setIsTestingCue(false);
       setRestRunning(false);
       setRestRemaining(0);
@@ -646,27 +674,62 @@ export function WorkoutLogModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task?.id, isEditing]);
 
-  useEffect(() => () => stopRestCompleteCue(), []);
+  useEffect(
+    () => () => {
+      stopRestCompleteCue();
+      cancelNativeNotification(REST_NOTIF_ID);
+      setKeepScreenAwake('workout', false);
+    },
+    []
+  );
 
   const restRemainingRef = useRef(restRemaining);
   restRemainingRef.current = restRemaining;
 
+  const scheduleBackgroundRestAlarm = (targetEndsAtMs) => {
+    if (!isAndroidWidgetAvailable() || targetEndsAtMs <= Date.now() + 500) return;
+    const prefs = restCuePrefsRef.current;
+    scheduleNativeNotification({
+      id: REST_NOTIF_ID,
+      title: '⏱ Rest complete!',
+      body: task?.content ? `Time for your next set of ${task.content}` : 'Time for your next set',
+      triggerAtMs: targetEndsAtMs + 250,
+      channelId: 'dayboard_rest_timer',
+      action: 'open',
+      tab: 'workout',
+      taskId: task?.id || '',
+      vibrationMs: Math.round((prefs?.vibrationDurationSec || 0) * 1000),
+      soundEnabled: (prefs?.soundDurationSec || 0) > 0,
+    });
+  };
+
   useEffect(() => {
     if (!restRunning) {
       window.clearInterval(timerRef.current);
+      cancelNativeNotification(REST_NOTIF_ID);
       return;
     }
     // Wall-clock anchored so the rest timer stays accurate when the phone locks
     // or the tab is backgrounded (browsers throttle setInterval).
     const endsAtMs = Date.now() + restRemainingRef.current * 1000;
+    endsAtMsRef.current = endsAtMs;
+    scheduleBackgroundRestAlarm(endsAtMs);
+
     const tick = () => {
-      const left = Math.ceil((endsAtMs - Date.now()) / 1000);
+      const nowMs = Date.now();
+      const left = Math.ceil((endsAtMsRef.current - nowMs) / 1000);
       if (left <= 0) {
         window.clearInterval(timerRef.current);
+        cancelNativeNotification(REST_NOTIF_ID);
         setRestRemaining(0);
         setRestRunning(false);
         setRestCompleted(true);
-        playRestCompleteCue(restCuePrefsRef.current);
+        // If returning from background well after the native alarm already fired, avoid double-alerting.
+        const alreadyFiredInBackground =
+          isAndroidWidgetAvailable() && nowMs - endsAtMsRef.current > 2000;
+        if (!alreadyFiredInBackground) {
+          playRestCompleteCue(restCuePrefsRef.current);
+        }
         return;
       }
       setRestRemaining(left);
@@ -680,20 +743,43 @@ export function WorkoutLogModal({
       window.clearInterval(timerRef.current);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [restRunning]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restRunning, restEpoch]);
 
   const startRestTimer = (seconds) => {
     stopRestCompleteCue();
     setIsTestingCue(false);
     unlockRestAudio();
+    triggerHaptic('light');
+    updateRestCuePrefs({ defaultRestSec: seconds });
     setRestDuration(seconds);
     setRestRemaining(seconds);
+    restRemainingRef.current = seconds;
     setRestCompleted(false);
     setRestRunning(true);
+    setRestEpoch((e) => e + 1);
+  };
+
+  const adjustRestTimer = (deltaSec) => {
+    triggerHaptic('light');
+    const baseRemaining = restRunning
+      ? Math.max(0, Math.ceil((endsAtMsRef.current - Date.now()) / 1000))
+      : restRemaining;
+    const nextRemaining = Math.max(5, Math.min(600, baseRemaining + deltaSec));
+    restRemainingRef.current = nextRemaining;
+    setRestRemaining(nextRemaining);
+    setRestDuration((prev) => Math.max(prev, nextRemaining));
+    setRestCompleted(false);
+    if (restRunning) {
+      const nextEndsAt = Date.now() + nextRemaining * 1000;
+      endsAtMsRef.current = nextEndsAt;
+      scheduleBackgroundRestAlarm(nextEndsAt);
+    }
   };
 
   const resetRestTimer = () => {
     stopRestCompleteCue();
+    cancelNativeNotification(REST_NOTIF_ID);
     setIsTestingCue(false);
     setRestRunning(false);
     setRestRemaining(0);
@@ -712,15 +798,20 @@ export function WorkoutLogModal({
   };
 
   const handleAddSet = () => {
+    triggerHaptic('light');
     const prev = workoutSets[workoutSets.length - 1];
     setWorkoutSets((sets) => [
       ...sets,
       { weight: prev?.weight ?? '', reps: prev?.reps ?? '' },
     ]);
+    if (restCuePrefsRef.current.autoStartRest) {
+      startRestTimer(restCuePrefsRef.current.defaultRestSec || 90);
+    }
   };
 
   const handleCopyLastSession = () => {
     if (!lastSessionLog?.setsData?.length) return;
+    triggerHaptic('light');
     const copied = lastSessionLog.setsData.map((s) => ({
       weight: s.weight ?? '',
       reps: s.reps ?? '',
@@ -823,9 +914,9 @@ export function WorkoutLogModal({
       {/* Built-in Rest Timer */}
       <div className="mb-4 rounded-2xl border border-line bg-mist/45 px-3.5 py-2.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <span className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-ink-soft">
-              ⏱ Rest Timer
+              ⏱ Rest
             </span>
             <button
               type="button"
@@ -835,10 +926,25 @@ export function WorkoutLogModal({
                   ? 'bg-teal-soft text-teal-dark border-teal/35'
                   : 'bg-paper text-ink-soft border-line hover:text-ink'
               }`}
-              title="Configure rest completion sound & vibration duration"
+              title="Configure rest sound, vibration & auto-start"
             >
               🔔 {restCuePrefs.soundDurationSec === 0 ? 'Mute' : `${restCuePrefs.soundDurationSec}s`} · 📳{' '}
               {restCuePrefs.vibrationDurationSec === 0 ? 'Off' : `${restCuePrefs.vibrationDurationSec}s`}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                updateRestCuePrefs({ keepScreenAwake: !restCuePrefs.keepScreenAwake });
+              }}
+              className={`rounded-lg px-2 py-0.5 text-[10px] font-mono font-semibold border transition cursor-pointer ${
+                restCuePrefs.keepScreenAwake
+                  ? 'bg-amber-soft text-amber-dark border-amber/35'
+                  : 'bg-paper text-ink-faint border-line hover:text-ink'
+              }`}
+              title="Keep phone screen awake while logging workout"
+            >
+              ☀ {restCuePrefs.keepScreenAwake ? 'Awake' : 'Sleep OK'}
             </button>
           </div>
           <div className="flex items-center gap-1">
@@ -901,7 +1007,20 @@ export function WorkoutLogModal({
               </div>
             </div>
 
-            <div className="flex items-center justify-end pt-0.5">
+            <div className="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
+              <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-ink-soft cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={Boolean(restCuePrefs.autoStartRest)}
+                  onChange={(e) => {
+                    triggerHaptic('light');
+                    updateRestCuePrefs({ autoStartRest: e.target.checked });
+                  }}
+                  className="rounded accent-teal"
+                />
+                Auto-start ({restCuePrefs.defaultRestSec}s) on + Add set
+              </label>
+
               <button
                 type="button"
                 onClick={handleToggleTestCue}
@@ -920,7 +1039,7 @@ export function WorkoutLogModal({
 
         {(restRemaining > 0 || restCompleted) && (
           <div className="mt-2.5 pt-2 border-t border-line/70">
-            <div className="flex items-center justify-between gap-2 mb-1.5">
+            <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
               <span
                 className={`font-mono text-base font-extrabold ${
                   restCompleted ? 'text-emerald-600' : 'text-teal-dark'
@@ -928,15 +1047,36 @@ export function WorkoutLogModal({
               >
                 {restCompleted ? '✓ Rest complete!' : formatTimer(restRemaining)}
               </span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 {!restCompleted && (
-                  <button
-                    type="button"
-                    onClick={() => setRestRunning((r) => !r)}
-                    className="rounded-lg bg-paper border border-line px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-mist transition"
-                  >
-                    {restRunning ? 'Pause' : 'Resume'}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => adjustRestTimer(-15)}
+                      className="rounded-lg bg-paper border border-line px-2 py-1 text-[11px] font-mono font-semibold text-ink-soft hover:text-ink active:scale-95 transition"
+                      title="Subtract 15 seconds"
+                    >
+                      -15s
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => adjustRestTimer(15)}
+                      className="rounded-lg bg-paper border border-line px-2 py-1 text-[11px] font-mono font-semibold text-ink-soft hover:text-ink active:scale-95 transition"
+                      title="Add 15 seconds"
+                    >
+                      +15s
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setRestRunning((r) => !r);
+                      }}
+                      className="rounded-lg bg-paper border border-line px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-mist transition"
+                    >
+                      {restRunning ? 'Pause' : 'Resume'}
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"

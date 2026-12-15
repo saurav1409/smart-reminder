@@ -1,5 +1,5 @@
 import { r as reactExports, j as jsxRuntimeExports } from "./react-vendor-CciThgMB.js";
-import { h as notificationsSupported, i as getDosesForDate, j as isMedicineLowStock, f as formatLocalDate, s as scheduledMs, k as isBeforeMedicineCreated, l as formatTime12, u as undoDose, m as markDose, o as WEEKDAYS, p as describeSchedule, d as db, r as requestMedicineNotificationPermission } from "./index-CS9UUaXb.js";
+import { h as notificationsSupported, i as getDosesForDate, j as isMedicineLowStock, f as formatLocalDate, s as scheduledMs, k as isBeforeMedicineCreated, l as formatTime12, u as undoDose, m as markDose, o as WEEKDAYS, p as describeSchedule, d as db, r as requestMedicineNotificationPermission } from "./index-BsatbKzl.js";
 import { o as updateDoc, j as doc, B as addDoc, k as collection, y as deleteDoc } from "./firebase-vendor-DC1CDvxu.js";
 const inputBase = "w-full rounded-xl border border-line bg-paper px-4 py-2.5 text-[14px] text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-coral/25 focus:border-coral transition";
 const labelBase = "block font-mono text-[10.5px] tracking-wider uppercase text-ink-faint mb-1.5";

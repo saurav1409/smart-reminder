@@ -1,9 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { notificationsSupported, requestMedicineNotificationPermission } from '../medicineUtils';
-import { isTaskReminderDue, showTaskReminderNotification } from '../utils/taskReminderUtils';
+import { parseLocalDateTime } from '../utils/dateUtils';
+import { formatReminderLabel, isTaskReminderDue, showTaskReminderNotification } from '../utils/taskReminderUtils';
+import {
+  checkNativeNotificationPermission,
+  isAndroidWidgetAvailable,
+  requestNativeNotificationPermission,
+  syncNativeNotifications,
+} from '../utils/androidWidgetBridge';
 
 const REPEAT_AFTER_MS = 30 * 60 * 1000;
 const MAX_NOTIFICATIONS_PER_REMINDER = 2;
+const MAX_NATIVE_SYNC_REMINDERS = 40;
+const MAX_NATIVE_LOOKAHEAD_MS = 30 * 86_400_000;
 const STORAGE_KEY = 'dayboard_task_reminded';
 
 const loadNotifiedMap = () => {
@@ -17,9 +26,31 @@ const loadNotifiedMap = () => {
 
 export function useTaskReminders(tasks, now) {
   const notifiedRef = useRef(null);
-  const [permission, setPermission] = useState(() =>
-    notificationsSupported() ? Notification.permission : 'unsupported'
-  );
+  const isNativeAndroid = isAndroidWidgetAvailable();
+  const [permission, setPermission] = useState(() => {
+    if (isNativeAndroid) return 'default';
+    return notificationsSupported() ? Notification.permission : 'unsupported';
+  });
+
+  // Sync native Android POST_NOTIFICATIONS status on mount and app resume.
+  useEffect(() => {
+    if (!isNativeAndroid) return;
+    let active = true;
+    const refresh = () => {
+      checkNativeNotificationPermission().then((status) => {
+        if (active && status) setPermission(status);
+      });
+    };
+    refresh();
+    const onVisible = () => {
+      if (!document.hidden) refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [isNativeAndroid]);
 
   const dueTaskReminders = useMemo(() => {
     return tasks
@@ -27,7 +58,45 @@ export function useTaskReminders(tasks, now) {
       .sort((a, b) => (a.reminderAt || '').localeCompare(b.reminderAt || ''));
   }, [tasks, now]);
 
+  // Schedule upcoming task reminders with native Android AlarmManager so alerts fire
+  // even when the phone is locked or Dayboard is closed.
   useEffect(() => {
+    if (!isNativeAndroid) return;
+    const nowMs = Date.now();
+    const horizonMs = nowMs + MAX_NATIVE_LOOKAHEAD_MS;
+
+    const upcoming = (tasks || [])
+      .filter((task) => task && !task.isDeleted && task.column !== 'completed' && task.reminderAt)
+      .map((task) => {
+        const dt = parseLocalDateTime(task.reminderAt);
+        if (!dt) return null;
+        const triggerAtMs = dt.getTime();
+        if (triggerAtMs <= nowMs + 1000 || triggerAtMs > horizonMs) return null;
+        return {
+          id: `task_${task.id}`,
+          title: `Reminder: ${task.content || 'Task'}`,
+          body: task.remarks
+            ? String(task.remarks).slice(0, 120)
+            : `Scheduled for ${formatReminderLabel(task.reminderAt, new Date(nowMs))}`,
+          triggerAtMs,
+          channelId: 'dayboard_reminders',
+          action: 'open',
+          tab: ['today', 'work', 'workout', 'habit'].includes(task.column) ? task.column : 'today',
+          taskId: task.id,
+          vibrationMs: 0,
+          soundEnabled: true,
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.triggerAtMs - b.triggerAtMs)
+      .slice(0, MAX_NATIVE_SYNC_REMINDERS);
+
+    syncNativeNotifications('task_', upcoming);
+  }, [isNativeAndroid, tasks]);
+
+  // Web/PWA browser notifications (skipped on Android native where AlarmManager delivers them).
+  useEffect(() => {
+    if (isNativeAndroid) return;
     if (!notificationsSupported() || Notification.permission !== 'granted') return;
     if (!notifiedRef.current) {
       notifiedRef.current = loadNotifiedMap();
@@ -65,9 +134,14 @@ export function useTaskReminders(tasks, now) {
         // Ignore storage quota errors
       }
     }
-  }, [dueTaskReminders, now]);
+  }, [isNativeAndroid, dueTaskReminders, now]);
 
   const requestNotificationPermission = async () => {
+    if (isNativeAndroid) {
+      const next = await requestNativeNotificationPermission();
+      setPermission(next);
+      return next;
+    }
     const next = await requestMedicineNotificationPermission();
     setPermission(next);
     return next;

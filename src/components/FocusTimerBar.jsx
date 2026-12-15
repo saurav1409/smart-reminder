@@ -1,6 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
+import {
+  cancelNativeNotification,
+  isAndroidWidgetAvailable,
+  scheduleNativeNotification,
+  setKeepScreenAwake,
+  triggerHaptic,
+  triggerNativeVibration,
+} from '../utils/androidWidgetBridge';
 
 const POMODORO_PRESETS = [15, 25, 50];
+const FOCUS_NOTIF_ID = 'focus_timer';
+const FOCUS_AWAKE_KEY = 'dayboard_focus_awake_v1';
+
+const loadKeepAwakePref = () => {
+  try {
+    const raw = localStorage.getItem(FOCUS_AWAKE_KEY);
+    return raw === null ? true : raw === '1';
+  } catch {
+    return true;
+  }
+};
 
 const formatClock = (totalSeconds) => {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -14,12 +33,16 @@ const formatClock = (totalSeconds) => {
 };
 
 const playFocusCompleteCue = () => {
-  try {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate([200, 100, 200, 100, 200]);
+  if (isAndroidWidgetAvailable()) {
+    triggerNativeVibration(1200);
+  } else {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([200, 100, 200, 100, 200]);
+      }
+    } catch {
+      // Ignore vibration errors
     }
-  } catch {
-    // Ignore vibration errors
   }
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -50,34 +73,76 @@ export default function FocusTimerBar({ task, onFinishAndLog, onCancel }) {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [isRunning, setIsRunning] = useState(true);
   const [isCompleted, setIsCompleted] = useState(false);
+  const [keepAwake, setKeepAwake] = useState(loadKeepAwakePref);
   const intervalRef = useRef(null);
   const elapsedRef = useRef(0);
   elapsedRef.current = elapsedSeconds;
 
+  // Keep screen awake while a focus session is actively running.
+  useEffect(() => {
+    setKeepScreenAwake('focus', Boolean(task) && isRunning && keepAwake);
+    return () => setKeepScreenAwake('focus', false);
+  }, [task, isRunning, keepAwake]);
+
   // Reset cleanly when switching to a different skill task
   useEffect(() => {
+    cancelNativeNotification(FOCUS_NOTIF_ID);
     setElapsedSeconds(0);
     setIsRunning(true);
     setIsCompleted(false);
   }, [task?.id]);
 
+  useEffect(
+    () => () => {
+      cancelNativeNotification(FOCUS_NOTIF_ID);
+      setKeepScreenAwake('focus', false);
+    },
+    []
+  );
+
   useEffect(() => {
     if (!task || !isRunning) {
       window.clearInterval(intervalRef.current);
+      cancelNativeNotification(FOCUS_NOTIF_ID);
       return;
     }
 
     // Anchor to wall-clock time so the timer stays accurate even when the tab is
     // backgrounded or the phone screen locks (browsers throttle setInterval).
     const anchorMs = Date.now() - elapsedRef.current * 1000;
+    const endsAtMs = mode === 'pomodoro' ? anchorMs + targetMinutes * 60 * 1000 : 0;
+
+    if (mode === 'pomodoro' && endsAtMs > Date.now() + 1000 && isAndroidWidgetAvailable()) {
+      scheduleNativeNotification({
+        id: FOCUS_NOTIF_ID,
+        title: '🎯 Focus session complete!',
+        body: task.content ? `Finished ${targetMinutes}m on ${task.content}` : `Finished ${targetMinutes}m Pomodoro`,
+        triggerAtMs: endsAtMs + 250,
+        channelId: 'dayboard_rest_timer',
+        action: 'open',
+        tab: 'habit',
+        taskId: task.id || '',
+        vibrationMs: 1200,
+        soundEnabled: true,
+      });
+    } else {
+      cancelNativeNotification(FOCUS_NOTIF_ID);
+    }
+
     const tick = () => {
-      const next = Math.floor((Date.now() - anchorMs) / 1000);
+      const nowMs = Date.now();
+      const next = Math.floor((nowMs - anchorMs) / 1000);
       if (mode === 'pomodoro' && next >= targetMinutes * 60) {
         window.clearInterval(intervalRef.current);
+        cancelNativeNotification(FOCUS_NOTIF_ID);
         setElapsedSeconds(targetMinutes * 60);
         setIsRunning(false);
         setIsCompleted(true);
-        playFocusCompleteCue();
+        const alreadyFiredInBackground =
+          isAndroidWidgetAvailable() && endsAtMs > 0 && nowMs - endsAtMs > 2000;
+        if (!alreadyFiredInBackground) {
+          playFocusCompleteCue();
+        }
         return;
       }
       setElapsedSeconds(next);
@@ -107,9 +172,29 @@ export default function FocusTimerBar({ task, onFinishAndLog, onCancel }) {
       ? Math.min(100, Math.round((elapsedSeconds / targetSeconds) * 100))
       : 0;
 
+  const toggleKeepAwake = () => {
+    triggerHaptic('light');
+    setKeepAwake((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(FOCUS_AWAKE_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage write errors
+      }
+      return next;
+    });
+  };
+
   const handleFinish = () => {
+    cancelNativeNotification(FOCUS_NOTIF_ID);
+    triggerHaptic('success');
     const minutes = Math.max(1, Math.round(elapsedSeconds / 60));
     onFinishAndLog(task, minutes);
+  };
+
+  const handleDiscard = () => {
+    cancelNativeNotification(FOCUS_NOTIF_ID);
+    onCancel();
   };
 
   return (
@@ -124,6 +209,18 @@ export default function FocusTimerBar({ task, onFinishAndLog, onCancel }) {
             <span className="font-display font-bold text-sm text-ink truncate">
               {task.content}
             </span>
+            <button
+              type="button"
+              onClick={toggleKeepAwake}
+              className={`rounded-lg px-2 py-0.5 text-[10px] font-mono font-semibold border transition cursor-pointer ${
+                keepAwake
+                  ? 'bg-amber-soft text-amber-dark border-amber/35'
+                  : 'bg-paper text-ink-faint border-line hover:text-ink'
+              }`}
+              title="Keep screen awake during active focus timer"
+            >
+              ☀ {keepAwake ? 'Awake' : 'Sleep OK'}
+            </button>
           </div>
 
           <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -164,6 +261,7 @@ export default function FocusTimerBar({ task, onFinishAndLog, onCancel }) {
                     key={min}
                     type="button"
                     onClick={() => {
+                      triggerHaptic('light');
                       setTargetMinutes(min);
                       setElapsedSeconds(0);
                       setIsCompleted(false);
@@ -187,7 +285,10 @@ export default function FocusTimerBar({ task, onFinishAndLog, onCancel }) {
           {!isCompleted && (
             <button
               type="button"
-              onClick={() => setIsRunning((r) => !r)}
+              onClick={() => {
+                triggerHaptic('light');
+                setIsRunning((r) => !r);
+              }}
               className="px-3 py-2 rounded-xl bg-paper border border-line text-ink font-semibold text-xs hover:bg-mist transition active:scale-95"
             >
               {isRunning ? 'Pause' : 'Resume'}
@@ -202,7 +303,7 @@ export default function FocusTimerBar({ task, onFinishAndLog, onCancel }) {
           </button>
           <button
             type="button"
-            onClick={onCancel}
+            onClick={handleDiscard}
             className="px-2.5 py-2 rounded-xl bg-coral-soft text-coral hover:bg-coral hover:text-white font-semibold text-xs transition active:scale-95"
             aria-label="Discard focus session"
             title="Discard session"

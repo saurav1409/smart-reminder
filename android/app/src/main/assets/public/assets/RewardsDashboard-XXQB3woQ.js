@@ -1,5 +1,5 @@
 import { r as reactExports, j as jsxRuntimeExports } from "./react-vendor-CciThgMB.js";
-import { f as formatLocalDate, q as getDaysSinceLastWorkout, t as parseLocalDate, v as buildActivitySeries, w as getWorkoutLogs, x as getEffectiveDailyChallenge, y as getEffectiveDailyXp, C as CountUp, X as XP_PER_LEVEL, z as MAX_STREAK_FREEZES } from "./index-CS9UUaXb.js";
+import { f as formatLocalDate, q as getDaysSinceLastWorkout, t as parseLocalDate, v as buildActivitySeries, w as getWorkoutLogs, x as getEffectiveDailyChallenge, y as getEffectiveDailyXp, C as CountUp, X as XP_PER_LEVEL, z as MAX_STREAK_FREEZES } from "./index-BsatbKzl.js";
 import "./firebase-vendor-DC1CDvxu.js";
 const getLevelTitle = (lvl) => {
   if (lvl >= 20) return "Productivity Grandmaster";

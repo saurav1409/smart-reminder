@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/AddTaskModal-BValxbGl.js","assets/react-vendor-CciThgMB.js","assets/firebase-vendor-DC1CDvxu.js","assets/TemplateManager-D4nscG1Z.js","assets/ExerciseManager-CnH_MVv9.js","assets/MedicineManager-wxlV9Fi4.js","assets/RewardsDashboard-BgOaqLOm.js","assets/LinksView-Bz4nUxNL.js","assets/WatchlistView-CNX3h3In.js","assets/AparReportModal-CD0hJIhc.js","assets/excelBackup-CelgY3B7.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/AddTaskModal-D3TU0lxA.js","assets/react-vendor-CciThgMB.js","assets/firebase-vendor-DC1CDvxu.js","assets/TemplateManager-DftA3mS4.js","assets/ExerciseManager-CcoaSM_5.js","assets/MedicineManager-BlzX6wNC.js","assets/RewardsDashboard-XXQB3woQ.js","assets/LinksView-CQlnziEN.js","assets/WatchlistView-D8GPZkqb.js","assets/AparReportModal-DzYIXTes.js","assets/excelBackup-Dx9dvEPr.js"])))=>i.map(i=>d[i]);
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
@@ -5239,6 +5239,8 @@ registerPlugin("CapacitorHttp", {
   web: () => new CapacitorHttpPluginWeb()
 });
 const DayboardWidget = registerPlugin("DayboardWidget");
+let webWakeLockSentinel = null;
+const wakeLockHolders = /* @__PURE__ */ new Set();
 function isAndroidWidgetAvailable() {
   try {
     return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
@@ -5311,6 +5313,104 @@ function subscribeToAndroidWidgetEvents(onEvent) {
     }
   };
 }
+function subscribeToAndroidBackButton(onBack) {
+  if (!isAndroidWidgetAvailable() || typeof onBack !== "function") {
+    return () => {
+    };
+  }
+  let removed = false;
+  let handle = null;
+  DayboardWidget.addListener("backPressed", (payload) => {
+    if (!removed) onBack(payload);
+  }).then((listenerHandle) => {
+    if (removed) {
+      listenerHandle.remove();
+    } else {
+      handle = listenerHandle;
+    }
+  }).catch((err) => {
+    console.warn("Android back listener registration failed:", err);
+  });
+  return () => {
+    removed = true;
+    if (handle) {
+      handle.remove().catch(() => {
+      });
+    }
+  };
+}
+async function exitAndroidApp() {
+  if (!isAndroidWidgetAvailable()) return false;
+  try {
+    await DayboardWidget.exitApp();
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function syncAndroidSystemBars({ isDark = false, backgroundColor = "" } = {}) {
+  if (!isAndroidWidgetAvailable()) return false;
+  try {
+    await DayboardWidget.setSystemBars({
+      isDark: Boolean(isDark),
+      backgroundColor: String(backgroundColor || "")
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function applyKeepScreenAwakeState() {
+  const shouldKeepAwake = wakeLockHolders.size > 0;
+  if (isAndroidWidgetAvailable()) {
+    try {
+      await DayboardWidget.setKeepScreenOn({ enabled: shouldKeepAwake });
+    } catch {
+    }
+    return;
+  }
+  if (typeof navigator === "undefined" || !("wakeLock" in navigator)) return;
+  try {
+    if (shouldKeepAwake) {
+      if (!webWakeLockSentinel || webWakeLockSentinel.released) {
+        webWakeLockSentinel = await navigator.wakeLock.request("screen");
+      }
+    } else if (webWakeLockSentinel) {
+      await webWakeLockSentinel.release();
+      webWakeLockSentinel = null;
+    }
+  } catch {
+  }
+}
+function setKeepScreenAwake(holderId, enabled) {
+  if (!holderId) return;
+  if (enabled) {
+    wakeLockHolders.add(holderId);
+  } else {
+    wakeLockHolders.delete(holderId);
+  }
+  applyKeepScreenAwakeState();
+}
+async function triggerHaptic(style = "light") {
+  if (isAndroidWidgetAvailable()) {
+    try {
+      await DayboardWidget.haptic({ style });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      if (style === "success") navigator.vibrate([12, 36, 18]);
+      else if (style === "medium") navigator.vibrate(16);
+      else navigator.vibrate(8);
+      return true;
+    }
+  } catch {
+  }
+  return false;
+}
 async function triggerNativeVibration(durationMs) {
   if (!isAndroidWidgetAvailable()) return false;
   try {
@@ -5330,8 +5430,81 @@ async function stopNativeVibration() {
     return false;
   }
 }
+async function checkNativeNotificationPermission() {
+  if (!isAndroidWidgetAvailable()) return "unsupported";
+  try {
+    const res = await DayboardWidget.checkNotificationPermission();
+    return (res == null ? void 0 : res.status) || "default";
+  } catch {
+    return "default";
+  }
+}
+async function requestNativeNotificationPermission() {
+  if (!isAndroidWidgetAvailable()) return "unsupported";
+  try {
+    const res = await DayboardWidget.requestNotificationPermission();
+    return (res == null ? void 0 : res.status) || "denied";
+  } catch {
+    return "denied";
+  }
+}
+async function scheduleNativeNotification({
+  id,
+  title,
+  body = "",
+  triggerAtMs,
+  channelId = "dayboard_reminders",
+  action = "open",
+  tab = "",
+  taskId = "",
+  vibrationMs = 0,
+  soundEnabled = true
+}) {
+  if (!isAndroidWidgetAvailable() || !id || !triggerAtMs) return false;
+  try {
+    await DayboardWidget.scheduleNotification({
+      id: String(id),
+      title: String(title || "Dayboard"),
+      body: String(body || ""),
+      triggerAtMs: Math.round(Number(triggerAtMs)),
+      channelId: String(channelId),
+      action: String(action || "open"),
+      tab: String(tab || ""),
+      taskId: String(taskId || ""),
+      vibrationMs: Math.max(0, Math.round(Number(vibrationMs) || 0)),
+      soundEnabled: Boolean(soundEnabled)
+    });
+    return true;
+  } catch (err) {
+    console.warn("Android scheduleNotification failed:", err);
+    return false;
+  }
+}
+async function cancelNativeNotification(id) {
+  if (!isAndroidWidgetAvailable() || !id) return false;
+  try {
+    await DayboardWidget.cancelNotification({ id: String(id) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function syncNativeNotifications(prefix, items) {
+  if (!isAndroidWidgetAvailable() || !prefix) return false;
+  try {
+    await DayboardWidget.syncNotifications({
+      prefix: String(prefix),
+      itemsJson: JSON.stringify(Array.isArray(items) ? items : [])
+    });
+    return true;
+  } catch (err) {
+    console.warn("Android syncNotifications failed:", err);
+    return false;
+  }
+}
 const REST_PRESETS_SEC = [60, 90, 120, 180];
 const REST_CUE_STORAGE_KEY = "dayboard_rest_cue_prefs_v1";
+const REST_NOTIF_ID = "rest_timer";
 const SOUND_DURATION_OPTIONS = [
   { label: "Off", sec: 0 },
   { label: "0.5s", sec: 0.5 },
@@ -5349,7 +5522,10 @@ const VIBRATION_DURATION_OPTIONS = [
 ];
 const DEFAULT_REST_CUE_PREFS = {
   soundDurationSec: 1.5,
-  vibrationDurationSec: 1.5
+  vibrationDurationSec: 1.5,
+  autoStartRest: false,
+  defaultRestSec: 90,
+  keepScreenAwake: true
 };
 const clampCueSeconds = (value, fallback) => {
   const num = Number(value);
@@ -5361,12 +5537,16 @@ const loadRestCuePrefs = () => {
     const raw = localStorage.getItem(REST_CUE_STORAGE_KEY);
     if (!raw) return DEFAULT_REST_CUE_PREFS;
     const parsed = JSON.parse(raw);
+    const savedDefault = Number(parsed == null ? void 0 : parsed.defaultRestSec);
     return {
       soundDurationSec: clampCueSeconds(parsed == null ? void 0 : parsed.soundDurationSec, DEFAULT_REST_CUE_PREFS.soundDurationSec),
       vibrationDurationSec: clampCueSeconds(
         parsed == null ? void 0 : parsed.vibrationDurationSec,
         DEFAULT_REST_CUE_PREFS.vibrationDurationSec
-      )
+      ),
+      autoStartRest: Boolean(parsed == null ? void 0 : parsed.autoStartRest),
+      defaultRestSec: Number.isFinite(savedDefault) && savedDefault >= 15 && savedDefault <= 600 ? Math.round(savedDefault) : DEFAULT_REST_CUE_PREFS.defaultRestSec,
+      keepScreenAwake: typeof (parsed == null ? void 0 : parsed.keepScreenAwake) === "boolean" ? parsed.keepScreenAwake : DEFAULT_REST_CUE_PREFS.keepScreenAwake
     };
   } catch {
     return DEFAULT_REST_CUE_PREFS;
@@ -5831,14 +6011,16 @@ function WorkoutLogModal({
   const isBodyweight = ((task == null ? void 0 : task.workoutType) || "bodyweight") === "bodyweight";
   const hasAnyWeightValue = workoutSets.some((s) => String(s.weight ?? "").trim() !== "");
   const [showAddedWeight, setShowAddedWeight] = reactExports.useState(!isBodyweight || hasAnyWeightValue);
-  const [restDuration, setRestDuration] = reactExports.useState(90);
+  const [restCuePrefs, setRestCuePrefs] = reactExports.useState(loadRestCuePrefs);
+  const [restDuration, setRestDuration] = reactExports.useState(() => loadRestCuePrefs().defaultRestSec || 90);
   const [restRemaining, setRestRemaining] = reactExports.useState(0);
   const [restRunning, setRestRunning] = reactExports.useState(false);
   const [restCompleted, setRestCompleted] = reactExports.useState(false);
-  const [restCuePrefs, setRestCuePrefs] = reactExports.useState(loadRestCuePrefs);
+  const [restEpoch, setRestEpoch] = reactExports.useState(0);
   const [showCueSettings, setShowCueSettings] = reactExports.useState(false);
   const [isTestingCue, setIsTestingCue] = reactExports.useState(false);
   const timerRef = reactExports.useRef(null);
+  const endsAtMsRef = reactExports.useRef(0);
   const restCuePrefsRef = reactExports.useRef(restCuePrefs);
   restCuePrefsRef.current = restCuePrefs;
   const updateRestCuePrefs = (patch) => {
@@ -5849,8 +6031,14 @@ function WorkoutLogModal({
     });
   };
   reactExports.useEffect(() => {
+    const active = Boolean(task) && Boolean(restCuePrefs.keepScreenAwake);
+    setKeepScreenAwake("workout", active);
+    return () => setKeepScreenAwake("workout", false);
+  }, [task, restCuePrefs.keepScreenAwake]);
+  reactExports.useEffect(() => {
     if (!task) {
       stopRestCompleteCue();
+      cancelNativeNotification(REST_NOTIF_ID);
       setIsTestingCue(false);
       setRestRunning(false);
       setRestRemaining(0);
@@ -5861,23 +6049,54 @@ function WorkoutLogModal({
     const anyW = workoutSets.some((s) => String(s.weight ?? "").trim() !== "");
     setShowAddedWeight(!bw || anyW);
   }, [task == null ? void 0 : task.id, isEditing]);
-  reactExports.useEffect(() => () => stopRestCompleteCue(), []);
+  reactExports.useEffect(
+    () => () => {
+      stopRestCompleteCue();
+      cancelNativeNotification(REST_NOTIF_ID);
+      setKeepScreenAwake("workout", false);
+    },
+    []
+  );
   const restRemainingRef = reactExports.useRef(restRemaining);
   restRemainingRef.current = restRemaining;
+  const scheduleBackgroundRestAlarm = (targetEndsAtMs) => {
+    if (!isAndroidWidgetAvailable() || targetEndsAtMs <= Date.now() + 500) return;
+    const prefs = restCuePrefsRef.current;
+    scheduleNativeNotification({
+      id: REST_NOTIF_ID,
+      title: "⏱ Rest complete!",
+      body: (task == null ? void 0 : task.content) ? `Time for your next set of ${task.content}` : "Time for your next set",
+      triggerAtMs: targetEndsAtMs + 250,
+      channelId: "dayboard_rest_timer",
+      action: "open",
+      tab: "workout",
+      taskId: (task == null ? void 0 : task.id) || "",
+      vibrationMs: Math.round(((prefs == null ? void 0 : prefs.vibrationDurationSec) || 0) * 1e3),
+      soundEnabled: ((prefs == null ? void 0 : prefs.soundDurationSec) || 0) > 0
+    });
+  };
   reactExports.useEffect(() => {
     if (!restRunning) {
       window.clearInterval(timerRef.current);
+      cancelNativeNotification(REST_NOTIF_ID);
       return;
     }
     const endsAtMs = Date.now() + restRemainingRef.current * 1e3;
+    endsAtMsRef.current = endsAtMs;
+    scheduleBackgroundRestAlarm(endsAtMs);
     const tick = () => {
-      const left = Math.ceil((endsAtMs - Date.now()) / 1e3);
+      const nowMs = Date.now();
+      const left = Math.ceil((endsAtMsRef.current - nowMs) / 1e3);
       if (left <= 0) {
         window.clearInterval(timerRef.current);
+        cancelNativeNotification(REST_NOTIF_ID);
         setRestRemaining(0);
         setRestRunning(false);
         setRestCompleted(true);
-        playRestCompleteCue(restCuePrefsRef.current);
+        const alreadyFiredInBackground = isAndroidWidgetAvailable() && nowMs - endsAtMsRef.current > 2e3;
+        if (!alreadyFiredInBackground) {
+          playRestCompleteCue(restCuePrefsRef.current);
+        }
         return;
       }
       setRestRemaining(left);
@@ -5891,18 +6110,37 @@ function WorkoutLogModal({
       window.clearInterval(timerRef.current);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [restRunning]);
+  }, [restRunning, restEpoch]);
   const startRestTimer = (seconds) => {
     stopRestCompleteCue();
     setIsTestingCue(false);
     unlockRestAudio();
+    triggerHaptic("light");
+    updateRestCuePrefs({ defaultRestSec: seconds });
     setRestDuration(seconds);
     setRestRemaining(seconds);
+    restRemainingRef.current = seconds;
     setRestCompleted(false);
     setRestRunning(true);
+    setRestEpoch((e) => e + 1);
+  };
+  const adjustRestTimer = (deltaSec) => {
+    triggerHaptic("light");
+    const baseRemaining = restRunning ? Math.max(0, Math.ceil((endsAtMsRef.current - Date.now()) / 1e3)) : restRemaining;
+    const nextRemaining = Math.max(5, Math.min(600, baseRemaining + deltaSec));
+    restRemainingRef.current = nextRemaining;
+    setRestRemaining(nextRemaining);
+    setRestDuration((prev) => Math.max(prev, nextRemaining));
+    setRestCompleted(false);
+    if (restRunning) {
+      const nextEndsAt = Date.now() + nextRemaining * 1e3;
+      endsAtMsRef.current = nextEndsAt;
+      scheduleBackgroundRestAlarm(nextEndsAt);
+    }
   };
   const resetRestTimer = () => {
     stopRestCompleteCue();
+    cancelNativeNotification(REST_NOTIF_ID);
     setIsTestingCue(false);
     setRestRunning(false);
     setRestRemaining(0);
@@ -5919,15 +6157,20 @@ function WorkoutLogModal({
     playRestCompleteCue(restCuePrefs, () => setIsTestingCue(false));
   };
   const handleAddSet = () => {
+    triggerHaptic("light");
     const prev = workoutSets[workoutSets.length - 1];
     setWorkoutSets((sets) => [
       ...sets,
       { weight: (prev == null ? void 0 : prev.weight) ?? "", reps: (prev == null ? void 0 : prev.reps) ?? "" }
     ]);
+    if (restCuePrefsRef.current.autoStartRest) {
+      startRestTimer(restCuePrefsRef.current.defaultRestSec || 90);
+    }
   };
   const handleCopyLastSession = () => {
     var _a;
     if (!((_a = lastSessionLog == null ? void 0 : lastSessionLog.setsData) == null ? void 0 : _a.length)) return;
+    triggerHaptic("light");
     const copied = lastSessionLog.setsData.map((s) => ({
       weight: s.weight ?? "",
       reps: s.reps ?? ""
@@ -6013,21 +6256,37 @@ function WorkoutLogModal({
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-4 rounded-2xl border border-line bg-mist/45 px-3.5 py-2.5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 flex-wrap", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-[10.5px] font-bold uppercase tracking-wider text-ink-soft", children: "⏱ Rest Timer" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5 flex-wrap", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-[10.5px] font-bold uppercase tracking-wider text-ink-soft", children: "⏱ Rest" }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs(
                 "button",
                 {
                   type: "button",
                   onClick: () => setShowCueSettings((prev) => !prev),
                   className: `rounded-lg px-2 py-0.5 text-[10px] font-mono font-semibold border transition cursor-pointer ${showCueSettings ? "bg-teal-soft text-teal-dark border-teal/35" : "bg-paper text-ink-soft border-line hover:text-ink"}`,
-                  title: "Configure rest completion sound & vibration duration",
+                  title: "Configure rest sound, vibration & auto-start",
                   children: [
                     "🔔 ",
                     restCuePrefs.soundDurationSec === 0 ? "Mute" : `${restCuePrefs.soundDurationSec}s`,
                     " · 📳",
                     " ",
                     restCuePrefs.vibrationDurationSec === 0 ? "Off" : `${restCuePrefs.vibrationDurationSec}s`
+                  ]
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => {
+                    triggerHaptic("light");
+                    updateRestCuePrefs({ keepScreenAwake: !restCuePrefs.keepScreenAwake });
+                  },
+                  className: `rounded-lg px-2 py-0.5 text-[10px] font-mono font-semibold border transition cursor-pointer ${restCuePrefs.keepScreenAwake ? "bg-amber-soft text-amber-dark border-amber/35" : "bg-paper text-ink-faint border-line hover:text-ink"}`,
+                  title: "Keep phone screen awake while logging workout",
+                  children: [
+                    "☀ ",
+                    restCuePrefs.keepScreenAwake ? "Awake" : "Sleep OK"
                   ]
                 }
               )
@@ -6073,19 +6332,38 @@ function WorkoutLogModal({
                 opt.sec
               )) })
             ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center justify-end pt-0.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "button",
-              {
-                type: "button",
-                onClick: handleToggleTestCue,
-                disabled: !isTestingCue && restCuePrefs.soundDurationSec === 0 && restCuePrefs.vibrationDurationSec === 0,
-                className: "rounded-lg bg-paper border border-teal/35 px-2.5 py-1 text-[10.5px] font-semibold text-teal-dark hover:bg-teal hover:text-white transition disabled:opacity-40",
-                children: isTestingCue ? "Stop preview" : "Test alert"
-              }
-            ) })
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 pt-0.5 flex-wrap", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "inline-flex items-center gap-2 text-[11px] font-semibold text-ink-soft cursor-pointer select-none", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "input",
+                  {
+                    type: "checkbox",
+                    checked: Boolean(restCuePrefs.autoStartRest),
+                    onChange: (e) => {
+                      triggerHaptic("light");
+                      updateRestCuePrefs({ autoStartRest: e.target.checked });
+                    },
+                    className: "rounded accent-teal"
+                  }
+                ),
+                "Auto-start (",
+                restCuePrefs.defaultRestSec,
+                "s) on + Add set"
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "button",
+                  onClick: handleToggleTestCue,
+                  disabled: !isTestingCue && restCuePrefs.soundDurationSec === 0 && restCuePrefs.vibrationDurationSec === 0,
+                  className: "rounded-lg bg-paper border border-teal/35 px-2.5 py-1 text-[10.5px] font-semibold text-teal-dark hover:bg-teal hover:text-white transition disabled:opacity-40",
+                  children: isTestingCue ? "Stop preview" : "Test alert"
+                }
+              )
+            ] })
           ] }),
           (restRemaining > 0 || restCompleted) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2.5 pt-2 border-t border-line/70", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 mb-1.5", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 mb-1.5 flex-wrap", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "span",
                 {
@@ -6093,16 +6371,41 @@ function WorkoutLogModal({
                   children: restCompleted ? "✓ Rest complete!" : formatTimer(restRemaining)
                 }
               ),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1.5", children: [
-                !restCompleted && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "button",
-                  {
-                    type: "button",
-                    onClick: () => setRestRunning((r) => !r),
-                    className: "rounded-lg bg-paper border border-line px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-mist transition",
-                    children: restRunning ? "Pause" : "Resume"
-                  }
-                ),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-1", children: [
+                !restCompleted && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      onClick: () => adjustRestTimer(-15),
+                      className: "rounded-lg bg-paper border border-line px-2 py-1 text-[11px] font-mono font-semibold text-ink-soft hover:text-ink active:scale-95 transition",
+                      title: "Subtract 15 seconds",
+                      children: "-15s"
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      onClick: () => adjustRestTimer(15),
+                      className: "rounded-lg bg-paper border border-line px-2 py-1 text-[11px] font-mono font-semibold text-ink-soft hover:text-ink active:scale-95 transition",
+                      title: "Add 15 seconds",
+                      children: "+15s"
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    "button",
+                    {
+                      type: "button",
+                      onClick: () => {
+                        triggerHaptic("light");
+                        setRestRunning((r) => !r);
+                      },
+                      className: "rounded-lg bg-paper border border-line px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-mist transition",
+                      children: restRunning ? "Pause" : "Resume"
+                    }
+                  )
+                ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx(
                   "button",
                   {
@@ -6545,6 +6848,16 @@ function HabitHistoryModal({
   );
 }
 const POMODORO_PRESETS = [15, 25, 50];
+const FOCUS_NOTIF_ID = "focus_timer";
+const FOCUS_AWAKE_KEY = "dayboard_focus_awake_v1";
+const loadKeepAwakePref = () => {
+  try {
+    const raw = localStorage.getItem(FOCUS_AWAKE_KEY);
+    return raw === null ? true : raw === "1";
+  } catch {
+    return true;
+  }
+};
 const formatClock = (totalSeconds) => {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const hrs = Math.floor(safe / 3600);
@@ -6556,11 +6869,15 @@ const formatClock = (totalSeconds) => {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 };
 const playFocusCompleteCue = () => {
-  try {
-    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-      navigator.vibrate([200, 100, 200, 100, 200]);
+  if (isAndroidWidgetAvailable()) {
+    triggerNativeVibration(1200);
+  } else {
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        navigator.vibrate([200, 100, 200, 100, 200]);
+      }
+    } catch {
     }
-  } catch {
   }
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -6590,28 +6907,64 @@ function FocusTimerBar({ task, onFinishAndLog, onCancel }) {
   const [elapsedSeconds, setElapsedSeconds] = reactExports.useState(0);
   const [isRunning, setIsRunning] = reactExports.useState(true);
   const [isCompleted, setIsCompleted] = reactExports.useState(false);
+  const [keepAwake, setKeepAwake] = reactExports.useState(loadKeepAwakePref);
   const intervalRef = reactExports.useRef(null);
   const elapsedRef = reactExports.useRef(0);
   elapsedRef.current = elapsedSeconds;
   reactExports.useEffect(() => {
+    setKeepScreenAwake("focus", Boolean(task) && isRunning && keepAwake);
+    return () => setKeepScreenAwake("focus", false);
+  }, [task, isRunning, keepAwake]);
+  reactExports.useEffect(() => {
+    cancelNativeNotification(FOCUS_NOTIF_ID);
     setElapsedSeconds(0);
     setIsRunning(true);
     setIsCompleted(false);
   }, [task == null ? void 0 : task.id]);
+  reactExports.useEffect(
+    () => () => {
+      cancelNativeNotification(FOCUS_NOTIF_ID);
+      setKeepScreenAwake("focus", false);
+    },
+    []
+  );
   reactExports.useEffect(() => {
     if (!task || !isRunning) {
       window.clearInterval(intervalRef.current);
+      cancelNativeNotification(FOCUS_NOTIF_ID);
       return;
     }
     const anchorMs = Date.now() - elapsedRef.current * 1e3;
+    const endsAtMs = mode === "pomodoro" ? anchorMs + targetMinutes * 60 * 1e3 : 0;
+    if (mode === "pomodoro" && endsAtMs > Date.now() + 1e3 && isAndroidWidgetAvailable()) {
+      scheduleNativeNotification({
+        id: FOCUS_NOTIF_ID,
+        title: "🎯 Focus session complete!",
+        body: task.content ? `Finished ${targetMinutes}m on ${task.content}` : `Finished ${targetMinutes}m Pomodoro`,
+        triggerAtMs: endsAtMs + 250,
+        channelId: "dayboard_rest_timer",
+        action: "open",
+        tab: "habit",
+        taskId: task.id || "",
+        vibrationMs: 1200,
+        soundEnabled: true
+      });
+    } else {
+      cancelNativeNotification(FOCUS_NOTIF_ID);
+    }
     const tick = () => {
-      const next = Math.floor((Date.now() - anchorMs) / 1e3);
+      const nowMs = Date.now();
+      const next = Math.floor((nowMs - anchorMs) / 1e3);
       if (mode === "pomodoro" && next >= targetMinutes * 60) {
         window.clearInterval(intervalRef.current);
+        cancelNativeNotification(FOCUS_NOTIF_ID);
         setElapsedSeconds(targetMinutes * 60);
         setIsRunning(false);
         setIsCompleted(true);
-        playFocusCompleteCue();
+        const alreadyFiredInBackground = isAndroidWidgetAvailable() && endsAtMs > 0 && nowMs - endsAtMs > 2e3;
+        if (!alreadyFiredInBackground) {
+          playFocusCompleteCue();
+        }
         return;
       }
       setElapsedSeconds(next);
@@ -6633,9 +6986,26 @@ function FocusTimerBar({ task, onFinishAndLog, onCancel }) {
   const remainingSeconds = Math.max(0, targetSeconds - elapsedSeconds);
   const displayTime = mode === "pomodoro" ? formatClock(remainingSeconds) : formatClock(elapsedSeconds);
   const progressPct = mode === "pomodoro" && targetSeconds > 0 ? Math.min(100, Math.round(elapsedSeconds / targetSeconds * 100)) : 0;
+  const toggleKeepAwake = () => {
+    triggerHaptic("light");
+    setKeepAwake((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(FOCUS_AWAKE_KEY, next ? "1" : "0");
+      } catch {
+      }
+      return next;
+    });
+  };
   const handleFinish = () => {
+    cancelNativeNotification(FOCUS_NOTIF_ID);
+    triggerHaptic("success");
     const minutes = Math.max(1, Math.round(elapsedSeconds / 60));
     onFinishAndLog(task, minutes);
+  };
+  const handleDiscard = () => {
+    cancelNativeNotification(FOCUS_NOTIF_ID);
+    onCancel();
   };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-5 rounded-2xl border border-purple-300 bg-gradient-to-r from-purple-50 via-paper to-violet-50/70 p-4 shadow-sm animate-fade-in", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col sm:flex-row sm:items-center justify-between gap-3", children: [
@@ -6645,7 +7015,20 @@ function FocusTimerBar({ task, onFinishAndLog, onCancel }) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `w-1.5 h-1.5 rounded-full bg-white ${isRunning ? "animate-pulse" : ""}` }),
             isCompleted ? "Session Complete" : mode === "pomodoro" ? "Pomodoro" : "Stopwatch"
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-display font-bold text-sm text-ink truncate", children: task.content })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-display font-bold text-sm text-ink truncate", children: task.content }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: toggleKeepAwake,
+              className: `rounded-lg px-2 py-0.5 text-[10px] font-mono font-semibold border transition cursor-pointer ${keepAwake ? "bg-amber-soft text-amber-dark border-amber/35" : "bg-paper text-ink-faint border-line hover:text-ink"}`,
+              title: "Keep screen awake during active focus timer",
+              children: [
+                "☀ ",
+                keepAwake ? "Awake" : "Sleep OK"
+              ]
+            }
+          )
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2 flex flex-wrap items-center gap-2", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono font-extrabold text-2xl text-purple-700 leading-none", children: displayTime }),
@@ -6680,6 +7063,7 @@ function FocusTimerBar({ task, onFinishAndLog, onCancel }) {
             {
               type: "button",
               onClick: () => {
+                triggerHaptic("light");
                 setTargetMinutes(min);
                 setElapsedSeconds(0);
                 setIsCompleted(false);
@@ -6700,7 +7084,10 @@ function FocusTimerBar({ task, onFinishAndLog, onCancel }) {
           "button",
           {
             type: "button",
-            onClick: () => setIsRunning((r) => !r),
+            onClick: () => {
+              triggerHaptic("light");
+              setIsRunning((r) => !r);
+            },
             className: "px-3 py-2 rounded-xl bg-paper border border-line text-ink font-semibold text-xs hover:bg-mist transition active:scale-95",
             children: isRunning ? "Pause" : "Resume"
           }
@@ -6718,7 +7105,7 @@ function FocusTimerBar({ task, onFinishAndLog, onCancel }) {
           "button",
           {
             type: "button",
-            onClick: onCancel,
+            onClick: handleDiscard,
             className: "px-2.5 py-2 rounded-xl bg-coral-soft text-coral hover:bg-coral hover:text-white font-semibold text-xs transition active:scale-95",
             "aria-label": "Discard focus session",
             title: "Discard session",
@@ -7647,6 +8034,7 @@ function useMedicines(user) {
   const [now, setNow] = reactExports.useState(() => /* @__PURE__ */ new Date());
   const [snoozedUntil, setSnoozedUntil] = reactExports.useState(loadSnoozes);
   const notifiedRef = reactExports.useRef(null);
+  const isNativeAndroid = isAndroidWidgetAvailable();
   const snoozeDose = (doseId, minutes = 15) => {
     const untilMs = Date.now() + Math.max(1, Number(minutes) || 15) * 6e4;
     setSnoozedUntil((prev) => {
@@ -7705,6 +8093,51 @@ function useMedicines(user) {
     );
   }, [todayDoses, now, snoozedUntil]);
   reactExports.useEffect(() => {
+    if (!isNativeAndroid || !user) return;
+    const nowMs = Date.now();
+    const today = new Date(now);
+    today.setHours(0, 0, 0, 0);
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowDoses = getDosesForDate(medicines, medicineLogs, tomorrow);
+    const buildDoseAlarm = (dose, dayDate) => {
+      var _a, _b;
+      if (!dose || dose.log || isBeforeMedicineCreated(dose)) return null;
+      const snoozeMs = Number(snoozedUntil[dose.id] || 0);
+      let triggerAtMs = 0;
+      if (snoozeMs > nowMs + 1e3) {
+        triggerAtMs = snoozeMs;
+      } else {
+        const [h, m] = String(dose.time || "09:00").split(":").map(Number);
+        if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+        const dt = new Date(dayDate);
+        dt.setHours(h, m, 0, 0);
+        triggerAtMs = dt.getTime();
+      }
+      if (triggerAtMs <= nowMs + 1e3) return null;
+      const medName = ((_a = dose.medicine) == null ? void 0 : _a.name) || "Medicine";
+      const dosagePart = ((_b = dose.medicine) == null ? void 0 : _b.dosage) ? ` (${dose.medicine.dosage})` : "";
+      return {
+        id: `med_${dose.id}`,
+        title: `💊 Time for ${medName}`,
+        body: `Scheduled for ${formatTime12(dose.time)}${dosagePart}`,
+        triggerAtMs,
+        channelId: "dayboard_medicines",
+        action: "medicines",
+        tab: "",
+        taskId: "",
+        vibrationMs: 0,
+        soundEnabled: true
+      };
+    };
+    const alarms = [
+      ...todayDoses.map((d) => buildDoseAlarm(d, today)),
+      ...tomorrowDoses.map((d) => buildDoseAlarm(d, tomorrow))
+    ].filter(Boolean);
+    syncNativeNotifications("med_", alarms);
+  }, [isNativeAndroid, user, medicines, medicineLogs, todayDoses, snoozedUntil, now]);
+  reactExports.useEffect(() => {
+    if (isNativeAndroid) return;
     if (!notificationsSupported() || Notification.permission !== "granted") return;
     const todayStr = formatLocalDate(now);
     if (!notifiedRef.current || notifiedRef.current.date !== todayStr) {
@@ -7726,11 +8159,13 @@ function useMedicines(user) {
       } catch {
       }
     }
-  }, [dueDoses, now]);
+  }, [isNativeAndroid, dueDoses, now]);
   return { medicines, medicineLogs, todayDoses, dueDoses, snoozeDose, now };
 }
 const REPEAT_AFTER_MS = 30 * 60 * 1e3;
 const MAX_NOTIFICATIONS_PER_REMINDER = 2;
+const MAX_NATIVE_SYNC_REMINDERS = 40;
+const MAX_NATIVE_LOOKAHEAD_MS = 30 * 864e5;
 const STORAGE_KEY = "dayboard_task_reminded";
 const loadNotifiedMap = () => {
   try {
@@ -7742,13 +8177,58 @@ const loadNotifiedMap = () => {
 };
 function useTaskReminders(tasks, now) {
   const notifiedRef = reactExports.useRef(null);
-  const [permission, setPermission] = reactExports.useState(
-    () => notificationsSupported() ? Notification.permission : "unsupported"
-  );
+  const isNativeAndroid = isAndroidWidgetAvailable();
+  const [permission, setPermission] = reactExports.useState(() => {
+    if (isNativeAndroid) return "default";
+    return notificationsSupported() ? Notification.permission : "unsupported";
+  });
+  reactExports.useEffect(() => {
+    if (!isNativeAndroid) return;
+    let active = true;
+    const refresh = () => {
+      checkNativeNotificationPermission().then((status) => {
+        if (active && status) setPermission(status);
+      });
+    };
+    refresh();
+    const onVisible = () => {
+      if (!document.hidden) refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [isNativeAndroid]);
   const dueTaskReminders = reactExports.useMemo(() => {
     return tasks.filter((task) => isTaskReminderDue(task, now)).sort((a, b) => (a.reminderAt || "").localeCompare(b.reminderAt || ""));
   }, [tasks, now]);
   reactExports.useEffect(() => {
+    if (!isNativeAndroid) return;
+    const nowMs = Date.now();
+    const horizonMs = nowMs + MAX_NATIVE_LOOKAHEAD_MS;
+    const upcoming = (tasks || []).filter((task) => task && !task.isDeleted && task.column !== "completed" && task.reminderAt).map((task) => {
+      const dt = parseLocalDateTime(task.reminderAt);
+      if (!dt) return null;
+      const triggerAtMs = dt.getTime();
+      if (triggerAtMs <= nowMs + 1e3 || triggerAtMs > horizonMs) return null;
+      return {
+        id: `task_${task.id}`,
+        title: `Reminder: ${task.content || "Task"}`,
+        body: task.remarks ? String(task.remarks).slice(0, 120) : `Scheduled for ${formatReminderLabel(task.reminderAt, new Date(nowMs))}`,
+        triggerAtMs,
+        channelId: "dayboard_reminders",
+        action: "open",
+        tab: ["today", "work", "workout", "habit"].includes(task.column) ? task.column : "today",
+        taskId: task.id,
+        vibrationMs: 0,
+        soundEnabled: true
+      };
+    }).filter(Boolean).sort((a, b) => a.triggerAtMs - b.triggerAtMs).slice(0, MAX_NATIVE_SYNC_REMINDERS);
+    syncNativeNotifications("task_", upcoming);
+  }, [isNativeAndroid, tasks]);
+  reactExports.useEffect(() => {
+    if (isNativeAndroid) return;
     if (!notificationsSupported() || Notification.permission !== "granted") return;
     if (!notifiedRef.current) {
       notifiedRef.current = loadNotifiedMap();
@@ -7780,8 +8260,13 @@ function useTaskReminders(tasks, now) {
       } catch {
       }
     }
-  }, [dueTaskReminders, now]);
+  }, [isNativeAndroid, dueTaskReminders, now]);
   const requestNotificationPermission = async () => {
+    if (isNativeAndroid) {
+      const next2 = await requestNativeNotificationPermission();
+      setPermission(next2);
+      return next2;
+    }
     const next = await requestMedicineNotificationPermission();
     setPermission(next);
     return next;
@@ -10448,14 +10933,14 @@ function ShortcutsHelpModal({ isOpen, onClose }) {
     }
   );
 }
-const AddTaskModal = reactExports.lazy(() => __vitePreload(() => import("./AddTaskModal-BValxbGl.js"), true ? __vite__mapDeps([0,1,2]) : void 0));
-const TemplateManager = reactExports.lazy(() => __vitePreload(() => import("./TemplateManager-D4nscG1Z.js"), true ? __vite__mapDeps([3,1,2]) : void 0));
-const ExerciseManager = reactExports.lazy(() => __vitePreload(() => import("./ExerciseManager-CnH_MVv9.js"), true ? __vite__mapDeps([4,1,2]) : void 0));
-const MedicineManager = reactExports.lazy(() => __vitePreload(() => import("./MedicineManager-wxlV9Fi4.js"), true ? __vite__mapDeps([5,1,2]) : void 0));
-const RewardsDashboard = reactExports.lazy(() => __vitePreload(() => import("./RewardsDashboard-BgOaqLOm.js"), true ? __vite__mapDeps([6,1,2]) : void 0));
-const LinksView = reactExports.lazy(() => __vitePreload(() => import("./LinksView-Bz4nUxNL.js"), true ? __vite__mapDeps([7,1,2]) : void 0));
-const WatchlistView = reactExports.lazy(() => __vitePreload(() => import("./WatchlistView-CNX3h3In.js"), true ? __vite__mapDeps([8,1,2]) : void 0));
-const AparReportModal = reactExports.lazy(() => __vitePreload(() => import("./AparReportModal-CD0hJIhc.js"), true ? __vite__mapDeps([9,1,2]) : void 0));
+const AddTaskModal = reactExports.lazy(() => __vitePreload(() => import("./AddTaskModal-D3TU0lxA.js"), true ? __vite__mapDeps([0,1,2]) : void 0));
+const TemplateManager = reactExports.lazy(() => __vitePreload(() => import("./TemplateManager-DftA3mS4.js"), true ? __vite__mapDeps([3,1,2]) : void 0));
+const ExerciseManager = reactExports.lazy(() => __vitePreload(() => import("./ExerciseManager-CcoaSM_5.js"), true ? __vite__mapDeps([4,1,2]) : void 0));
+const MedicineManager = reactExports.lazy(() => __vitePreload(() => import("./MedicineManager-BlzX6wNC.js"), true ? __vite__mapDeps([5,1,2]) : void 0));
+const RewardsDashboard = reactExports.lazy(() => __vitePreload(() => import("./RewardsDashboard-XXQB3woQ.js"), true ? __vite__mapDeps([6,1,2]) : void 0));
+const LinksView = reactExports.lazy(() => __vitePreload(() => import("./LinksView-CQlnziEN.js"), true ? __vite__mapDeps([7,1,2]) : void 0));
+const WatchlistView = reactExports.lazy(() => __vitePreload(() => import("./WatchlistView-D8GPZkqb.js"), true ? __vite__mapDeps([8,1,2]) : void 0));
+const AparReportModal = reactExports.lazy(() => __vitePreload(() => import("./AparReportModal-DzYIXTes.js"), true ? __vite__mapDeps([9,1,2]) : void 0));
 const COLUMN_META = {
   today: { title: "Today", icon: "☀️", Icon: Sun, themeColor: "#6C5CE7", pageBg: "bg-[#F7F6FF]" },
   work: { title: "Work", icon: "💼", Icon: Briefcase, themeColor: "#F2A93B", pageBg: "bg-[#FFFDF9]" },
@@ -10915,7 +11400,7 @@ Continue?`
   const handleExportExcel = async () => {
     try {
       const { exportBackupToExcel } = await __vitePreload(async () => {
-        const { exportBackupToExcel: exportBackupToExcel2 } = await import("./excelBackup-CelgY3B7.js");
+        const { exportBackupToExcel: exportBackupToExcel2 } = await import("./excelBackup-Dx9dvEPr.js");
         return { exportBackupToExcel: exportBackupToExcel2 };
       }, true ? __vite__mapDeps([10,2,1]) : void 0);
       await exportBackupToExcel({
@@ -10939,7 +11424,7 @@ Continue?`
     if (!file) return;
     try {
       const { importBackupFromExcel } = await __vitePreload(async () => {
-        const { importBackupFromExcel: importBackupFromExcel2 } = await import("./excelBackup-CelgY3B7.js");
+        const { importBackupFromExcel: importBackupFromExcel2 } = await import("./excelBackup-Dx9dvEPr.js");
         return { importBackupFromExcel: importBackupFromExcel2 };
       }, true ? __vite__mapDeps([10,2,1]) : void 0);
       const result = await importBackupFromExcel(
@@ -11121,6 +11606,10 @@ Continue?`
       reminderAt: reminderAt || null,
       lastActionAt: Date.now()
     });
+    triggerHaptic("light");
+    if (reminderAt && isAndroidWidgetAvailable() && notificationPermission === "default") {
+      requestNotificationPermission();
+    }
   };
   const handleClearReminder = async (taskId) => {
     await updateDoc(doc(db, "tasks", taskId), {
@@ -11198,6 +11687,7 @@ Continue?`
     }
     completingIdsRef.current.add(taskId);
     setCompletingTaskId(taskId);
+    triggerHaptic("success");
     setTimeout(async () => {
       try {
         const nowMs = Date.now();
@@ -11368,6 +11858,7 @@ Continue?`
       workoutMetrics: latestMetrics,
       workoutLogs: nextLogs
     });
+    triggerHaptic("success");
     closeWorkoutLogModal();
     const awardRes = await awardUserXP(user.uid, "workout_logged", 30, completedTaskId, {
       dedupeTaskId: isLoggingToday
@@ -11683,6 +12174,103 @@ Cancel = delete the whole repeating task`
       }
     }
   });
+  const backStateRef = reactExports.useRef({});
+  const lastBackExitAtRef = reactExports.useRef(0);
+  backStateRef.current = {
+    reminderModalTask,
+    isAparModalOpen,
+    historyModalExerciseName,
+    analysisWorkoutTask,
+    historyModalHabitTaskId,
+    workoutLogTask,
+    habitLogTask,
+    isModalOpen,
+    showShortcutsModal,
+    showWorkFilters,
+    showMobileCalendar,
+    isMobileMenuOpen,
+    taskSearchQuery,
+    allTasksSearchQuery,
+    currentView,
+    activeTab
+  };
+  reactExports.useEffect(() => {
+    return subscribeToAndroidBackButton(() => {
+      const s = backStateRef.current;
+      if (s.reminderModalTask) {
+        setReminderModalTask(null);
+        return;
+      }
+      if (s.isAparModalOpen) {
+        setIsAparModalOpen(false);
+        return;
+      }
+      if (s.historyModalExerciseName) {
+        setHistoryModalExerciseName(null);
+        return;
+      }
+      if (s.analysisWorkoutTask) {
+        setAnalysisWorkoutTask(null);
+        return;
+      }
+      if (s.historyModalHabitTaskId) {
+        setHistoryModalHabitTaskId(null);
+        return;
+      }
+      if (s.workoutLogTask) {
+        closeWorkoutLogModal();
+        return;
+      }
+      if (s.habitLogTask) {
+        closeHabitLogModal();
+        return;
+      }
+      if (s.isModalOpen) {
+        setIsModalOpen(false);
+        setTaskToEdit(null);
+        return;
+      }
+      if (s.showShortcutsModal) {
+        setShowShortcutsModal(false);
+        return;
+      }
+      if (s.showWorkFilters) {
+        setShowWorkFilters(false);
+        return;
+      }
+      if (s.showMobileCalendar) {
+        setShowMobileCalendar(false);
+        return;
+      }
+      if (s.isMobileMenuOpen) {
+        setIsMobileMenuOpen(false);
+        return;
+      }
+      if (s.taskSearchQuery) {
+        setTaskSearchQuery("");
+        return;
+      }
+      if (s.allTasksSearchQuery) {
+        setAllTasksSearchQuery("");
+        return;
+      }
+      if (s.currentView !== "board") {
+        setCurrentView("board");
+        return;
+      }
+      if (s.activeTab !== "today") {
+        setActiveTab("today");
+        return;
+      }
+      const nowMs = Date.now();
+      if (nowMs - lastBackExitAtRef.current < 2e3) {
+        exitAndroidApp();
+      } else {
+        lastBackExitAtRef.current = nowMs;
+        showToast("Press back again to exit", { durationMs: 2e3 });
+      }
+    });
+  }, []);
   const executeNotificationAction = async ({ action, data = {} }) => {
     if (action === "open_medicines" || action === "open" && data.kind === "medicine") {
       setCurrentView("medicines");
@@ -11834,6 +12422,28 @@ Cancel = delete the whole repeating task`
     solarState.phase,
     skyPrefs.enabled
   );
+  reactExports.useEffect(() => {
+    if (!isAndroidWidgetAvailable()) return;
+    let barBg = isDarkTheme ? "#090E1E" : "#F7F6FF";
+    let darkIconsBackdrop = isDarkTheme;
+    if (skyPrefs.enabled) {
+      if (isDarkTheme || solarState.phase === "night") {
+        barBg = "#141538";
+        darkIconsBackdrop = true;
+      } else if (solarState.phase === "dawn") {
+        barBg = "#FBE0CE";
+      } else if (solarState.phase === "morning") {
+        barBg = "#C5EAFA";
+      } else if (solarState.phase === "midday") {
+        barBg = "#C3DBFA";
+      } else if (solarState.phase === "sunset") {
+        barBg = "#FCE0BA";
+      } else if (solarState.phase === "dusk") {
+        barBg = "#D0CEFA";
+      }
+    }
+    syncAndroidSystemBars({ isDark: darkIconsBackdrop, backgroundColor: barBg });
+  }, [isDarkTheme, skyPrefs.enabled, solarState.phase]);
   const boardGlassStyle = reactExports.useMemo(
     () => getBoardGlassVars(appearancePrefs.columnOpacity, {
       isDark: isDarkTheme,

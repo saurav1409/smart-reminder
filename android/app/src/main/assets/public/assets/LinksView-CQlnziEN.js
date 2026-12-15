@@ -1,5 +1,5 @@
 import { r as reactExports, j as jsxRuntimeExports } from "./react-vendor-CciThgMB.js";
-import { d as db, M as ModalShell } from "./index-CS9UUaXb.js";
+import { d as db, M as ModalShell } from "./index-BsatbKzl.js";
 import { y as deleteDoc, j as doc, B as addDoc, k as collection, o as updateDoc, w as writeBatch } from "./firebase-vendor-DC1CDvxu.js";
 const normalizeUrl = (url) => {
   const trimmed = (url || "").trim();

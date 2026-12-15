@@ -2,9 +2,11 @@ package com.dayboard.app;
 
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -12,6 +14,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
+import com.dayboard.app.notifications.DayboardNotificationScheduler;
 import com.dayboard.app.widget.DayboardWidgetPlugin;
 import com.dayboard.app.widget.DayboardWidgetProvider;
 import com.dayboard.app.widget.DayboardWidgetStore;
@@ -23,7 +26,9 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(DayboardWidgetPlugin.class);
         super.onCreate(savedInstanceState);
+        DayboardNotificationScheduler.ensureChannels(this);
         applySystemBarSafeInsets();
+        registerSmartBackHandler();
         captureWidgetIntent(getIntent(), false);
     }
 
@@ -36,17 +41,12 @@ public class MainActivity extends BridgeActivity {
         View contentView = findViewById(android.R.id.content);
         if (contentView == null) return;
 
-        contentView.setBackgroundColor(ContextCompat.getColor(this, R.color.widget_bg));
-
         boolean isNight =
             (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
-        WindowInsetsControllerCompat controller =
-            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        if (controller != null) {
-            controller.setAppearanceLightStatusBars(!isNight);
-            controller.setAppearanceLightNavigationBars(!isNight);
-        }
+
+        int initialBg = ContextCompat.getColor(this, R.color.launch_bg);
+        applySystemBarsInternal(isNight, initialBg);
 
         ViewCompat.setOnApplyWindowInsetsListener(contentView, (view, windowInsets) -> {
             Insets insets = windowInsets.getInsets(
@@ -56,6 +56,57 @@ public class MainActivity extends BridgeActivity {
             return WindowInsetsCompat.CONSUMED;
         });
         ViewCompat.requestApplyInsets(contentView);
+    }
+
+    /**
+     * Updates the safe-area status/navigation bar backdrop color and icon contrast
+     * whenever Dayboard switches between Light, Dark, and Live Sky themes.
+     */
+    public void applyDynamicSystemBars(boolean isDark, String hexColor) {
+        runOnUiThread(() -> {
+            int parsedColor = ContextCompat.getColor(
+                this,
+                isDark ? R.color.launch_bg_dark : R.color.launch_bg_light
+            );
+            if (hexColor != null && !hexColor.isEmpty()) {
+                try {
+                    parsedColor = Color.parseColor(hexColor);
+                } catch (IllegalArgumentException ignored) {
+                    // Fall back to default theme color
+                }
+            }
+            applySystemBarsInternal(isDark, parsedColor);
+        });
+    }
+
+    private void applySystemBarsInternal(boolean isDark, int bgColor) {
+        View contentView = findViewById(android.R.id.content);
+        if (contentView != null) {
+            contentView.setBackgroundColor(bgColor);
+        }
+        getWindow().getDecorView().setBackgroundColor(bgColor);
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().setBackgroundColor(bgColor);
+        }
+
+        WindowInsetsControllerCompat controller =
+            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (controller != null) {
+            controller.setAppearanceLightStatusBars(!isDark);
+            controller.setAppearanceLightNavigationBars(!isDark);
+        }
+    }
+
+    private void registerSmartBackHandler() {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (DayboardWidgetPlugin.notifyBackPressed()) {
+                    return;
+                }
+                moveTaskToBack(true);
+            }
+        });
     }
 
     @Override
