@@ -1,5 +1,5 @@
 import { r as reactExports, j as jsxRuntimeExports } from "./react-vendor-CciThgMB.js";
-import { f as formatLocalDate, n as normalizeRoutineLists, g as getSelectedWeekdays, a as normalizeTags, M as ModalShell, b as buildSnoozeDateTime, c as buildTomorrowMorningDateTime, O as OfficerSearchSelect, W as WEEKDAYS_MONDAY_FIRST, d as db, e as getRoutineListAt } from "./index-Bu945ScV.js";
+import { f as formatLocalDate, n as normalizeRoutineLists, g as getSelectedWeekdays, a as normalizeTags, M as ModalShell, b as buildSnoozeDateTime, c as buildTomorrowMorningDateTime, O as OfficerSearchSelect, W as WEEKDAYS_MONDAY_FIRST, d as db, e as getRoutineListAt } from "./index-CFp1luvv.js";
 import { v as query, k as collection, x as where, D as getDocs } from "./firebase-vendor-DC1CDvxu.js";
 function AddTaskModal({ isOpen, onClose, onAdd, onUpdate, onSaveAsTemplate, taskToEdit, existingSubtasks = [], existingTitles = [], officers = [], user, defaultCategory }) {
   const [title, setTitle] = reactExports.useState("");
@@ -25,6 +25,7 @@ function AddTaskModal({ isOpen, onClose, onAdd, onUpdate, onSaveAsTemplate, task
   const [selectedTemplateId, setSelectedTemplateId] = reactExports.useState("");
   const [formError, setFormError] = reactExports.useState("");
   const [showAdditionalDetails, setShowAdditionalDetails] = reactExports.useState(false);
+  const [titleFocused, setTitleFocused] = reactExports.useState(false);
   reactExports.useEffect(() => {
     if (!isOpen) return;
     const fetchData = async () => {
@@ -318,7 +319,7 @@ function AddTaskModal({ isOpen, onClose, onAdd, onUpdate, onSaveAsTemplate, task
         /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: handleSubmit, className: "flex flex-col min-h-0 flex-1", children: [
           formError && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-3 rounded-xl bg-coral-soft border border-coral/20 px-3.5 py-2.5 text-xs font-medium text-coral flex-none", role: "alert", children: formError }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-4 overflow-y-auto pr-0.5 pb-1 flex-1", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("label", { htmlFor: "modal-task-title", className: "block font-semibold text-xs text-ink-soft uppercase tracking-wider mb-1.5", children: "Task Title *" }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "input",
@@ -327,15 +328,44 @@ function AddTaskModal({ isOpen, onClose, onAdd, onUpdate, onSaveAsTemplate, task
                   type: "text",
                   value: title,
                   onChange: (e) => setTitle(e.target.value),
+                  onFocus: () => setTitleFocused(true),
+                  onBlur: () => setTimeout(() => setTitleFocused(false), 120),
                   placeholder: "What needs to be done?",
                   className: "w-full bg-mist border border-line rounded-xl px-4 py-3 text-base sm:text-sm text-ink focus:outline-none focus:border-violet focus:bg-paper font-medium transition",
-                  list: "existing-task-titles",
                   autoComplete: "off",
                   autoFocus: !taskToEdit,
                   required: true
                 }
               ),
-              existingTitles.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("datalist", { id: "existing-task-titles", children: existingTitles.map((existingTitle) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: existingTitle }, existingTitle)) })
+              titleFocused && title.trim().length >= 2 && existingTitles.length > 0 && (() => {
+                const needle = title.trim().toLowerCase();
+                const matches = existingTitles.filter((t) => {
+                  const lower = t.toLowerCase();
+                  return lower.includes(needle) && lower !== needle;
+                }).slice(0, 5);
+                if (matches.length === 0) return null;
+                return /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "ul",
+                  {
+                    role: "listbox",
+                    "aria-label": "Matching previous tasks",
+                    className: "mt-1.5 rounded-xl border border-line bg-paper shadow-lg overflow-hidden divide-y divide-line/60",
+                    children: matches.map((suggestion) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      "button",
+                      {
+                        type: "button",
+                        onMouseDown: (e) => {
+                          e.preventDefault();
+                          setTitle(suggestion);
+                          setTitleFocused(false);
+                        },
+                        className: "w-full text-left px-3.5 py-2.5 text-sm text-ink hover:bg-violet-soft/60 hover:text-violet transition truncate",
+                        children: suggestion
+                      }
+                    ) }, suggestion))
+                  }
+                );
+              })()
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-2 mb-1.5", children: [

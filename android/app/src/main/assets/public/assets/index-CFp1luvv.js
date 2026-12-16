@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/AddTaskModal-CffpfMhq.js","assets/react-vendor-CciThgMB.js","assets/firebase-vendor-DC1CDvxu.js","assets/TemplateManager-35rymqQO.js","assets/ExerciseManager-qa8qx7Wc.js","assets/MedicineManager-hhRAK2ux.js","assets/RewardsDashboard-DXMUl_Oc.js","assets/LinksView-Y_WnxViE.js","assets/WatchlistView-BOFrgRz5.js","assets/AparReportModal-BXbzJY6s.js","assets/excelBackup-BYB52bOU.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/AddTaskModal-CQinzWQZ.js","assets/react-vendor-CciThgMB.js","assets/firebase-vendor-DC1CDvxu.js","assets/TemplateManager-E0wqL46Z.js","assets/ExerciseManager-B5s-NHjI.js","assets/MedicineManager-BPbzztlM.js","assets/RewardsDashboard-CdzLnx32.js","assets/LinksView-BteyyGMZ.js","assets/WatchlistView-CQxg5VyU.js","assets/AparReportModal-C3hB04Wj.js","assets/excelBackup-B48gmgeq.js"])))=>i.map(i=>d[i]);
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
@@ -11707,14 +11707,14 @@ function ShortcutsHelpModal({ isOpen, onClose }) {
     }
   );
 }
-const AddTaskModal = reactExports.lazy(() => __vitePreload(() => import("./AddTaskModal-CffpfMhq.js"), true ? __vite__mapDeps([0,1,2]) : void 0));
-const TemplateManager = reactExports.lazy(() => __vitePreload(() => import("./TemplateManager-35rymqQO.js"), true ? __vite__mapDeps([3,1,2]) : void 0));
-const ExerciseManager = reactExports.lazy(() => __vitePreload(() => import("./ExerciseManager-qa8qx7Wc.js"), true ? __vite__mapDeps([4,1,2]) : void 0));
-const MedicineManager = reactExports.lazy(() => __vitePreload(() => import("./MedicineManager-hhRAK2ux.js"), true ? __vite__mapDeps([5,1,2]) : void 0));
-const RewardsDashboard = reactExports.lazy(() => __vitePreload(() => import("./RewardsDashboard-DXMUl_Oc.js"), true ? __vite__mapDeps([6,1,2]) : void 0));
-const LinksView = reactExports.lazy(() => __vitePreload(() => import("./LinksView-Y_WnxViE.js"), true ? __vite__mapDeps([7,1,2]) : void 0));
-const WatchlistView = reactExports.lazy(() => __vitePreload(() => import("./WatchlistView-BOFrgRz5.js"), true ? __vite__mapDeps([8,1,2]) : void 0));
-const AparReportModal = reactExports.lazy(() => __vitePreload(() => import("./AparReportModal-BXbzJY6s.js"), true ? __vite__mapDeps([9,1,2]) : void 0));
+const AddTaskModal = reactExports.lazy(() => __vitePreload(() => import("./AddTaskModal-CQinzWQZ.js"), true ? __vite__mapDeps([0,1,2]) : void 0));
+const TemplateManager = reactExports.lazy(() => __vitePreload(() => import("./TemplateManager-E0wqL46Z.js"), true ? __vite__mapDeps([3,1,2]) : void 0));
+const ExerciseManager = reactExports.lazy(() => __vitePreload(() => import("./ExerciseManager-B5s-NHjI.js"), true ? __vite__mapDeps([4,1,2]) : void 0));
+const MedicineManager = reactExports.lazy(() => __vitePreload(() => import("./MedicineManager-BPbzztlM.js"), true ? __vite__mapDeps([5,1,2]) : void 0));
+const RewardsDashboard = reactExports.lazy(() => __vitePreload(() => import("./RewardsDashboard-CdzLnx32.js"), true ? __vite__mapDeps([6,1,2]) : void 0));
+const LinksView = reactExports.lazy(() => __vitePreload(() => import("./LinksView-BteyyGMZ.js"), true ? __vite__mapDeps([7,1,2]) : void 0));
+const WatchlistView = reactExports.lazy(() => __vitePreload(() => import("./WatchlistView-CQxg5VyU.js"), true ? __vite__mapDeps([8,1,2]) : void 0));
+const AparReportModal = reactExports.lazy(() => __vitePreload(() => import("./AparReportModal-C3hB04Wj.js"), true ? __vite__mapDeps([9,1,2]) : void 0));
 const COLUMN_META = {
   today: { title: "Today", icon: "☀️", Icon: Sun, themeColor: "#6C5CE7", pageBg: "bg-[#F7F6FF]" },
   work: { title: "Work", icon: "💼", Icon: Briefcase, themeColor: "#F2A93B", pageBg: "bg-[#FFFDF9]" },
@@ -12203,7 +12203,7 @@ Continue?`
   const handleExportExcel = async () => {
     try {
       const { exportBackupToExcel } = await __vitePreload(async () => {
-        const { exportBackupToExcel: exportBackupToExcel2 } = await import("./excelBackup-BYB52bOU.js");
+        const { exportBackupToExcel: exportBackupToExcel2 } = await import("./excelBackup-B48gmgeq.js");
         return { exportBackupToExcel: exportBackupToExcel2 };
       }, true ? __vite__mapDeps([10,2,1]) : void 0);
       await exportBackupToExcel({
@@ -12227,7 +12227,7 @@ Continue?`
     if (!file) return;
     try {
       const { importBackupFromExcel } = await __vitePreload(async () => {
-        const { importBackupFromExcel: importBackupFromExcel2 } = await import("./excelBackup-BYB52bOU.js");
+        const { importBackupFromExcel: importBackupFromExcel2 } = await import("./excelBackup-B48gmgeq.js");
         return { importBackupFromExcel: importBackupFromExcel2 };
       }, true ? __vite__mapDeps([10,2,1]) : void 0);
       const result = await importBackupFromExcel(

@@ -17,6 +17,7 @@
       --tw-skew-x: initial;
       --tw-skew-y: initial;
       --tw-space-y-reverse: 0;
+      --tw-divide-y-reverse: 0;
       --tw-border-style: solid;
       --tw-gradient-position: initial;
       --tw-gradient-from: #0000;
@@ -1538,6 +1539,24 @@
 
   .gap-y-1 {
     row-gap: var(--spacing);
+  }
+
+  :where(.divide-y > :not(:last-child)) {
+    --tw-divide-y-reverse: 0;
+    border-bottom-style: var(--tw-border-style);
+    border-top-style: var(--tw-border-style);
+    border-top-width: calc(1px * var(--tw-divide-y-reverse));
+    border-bottom-width: calc(1px * calc(1 - var(--tw-divide-y-reverse)));
+  }
+
+  :where(.divide-line\/60 > :not(:last-child)) {
+    border-color: #e2e8f099;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    :where(.divide-line\/60 > :not(:last-child)) {
+      border-color: color-mix(in oklab, var(--color-line) 60%, transparent);
+    }
   }
 
   .self-end {
@@ -5074,6 +5093,16 @@
       }
     }
 
+    .hover\:bg-violet-soft\/60:hover {
+      background-color: #ece9fe99;
+    }
+
+    @supports (color: color-mix(in lab, red, red)) {
+      .hover\:bg-violet-soft\/60:hover {
+        background-color: color-mix(in oklab, var(--color-violet-soft) 60%, transparent);
+      }
+    }
+
     .hover\:bg-white\/10:hover {
       background-color: #ffffff1a;
     }
@@ -6222,6 +6251,12 @@
 }
 
 @property --tw-space-y-reverse {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --tw-divide-y-reverse {
   syntax: "*";
   inherits: false;
   initial-value: 0;

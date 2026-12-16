@@ -1,5 +1,5 @@
 import { r as reactExports, j as jsxRuntimeExports } from "./react-vendor-CciThgMB.js";
-import { d as db } from "./index-Bu945ScV.js";
+import { d as db } from "./index-CFp1luvv.js";
 import { v as query, x as where, k as collection, D as getDocs, o as updateDoc, j as doc, B as addDoc, y as deleteDoc } from "./firebase-vendor-DC1CDvxu.js";
 const cx = (...classes) => classes.filter(Boolean).join(" ");
 const inputBase = "w-full rounded-xl border border-line bg-paper px-4 py-2.5 text-[14px] text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-violet/25 focus:border-violet transition";

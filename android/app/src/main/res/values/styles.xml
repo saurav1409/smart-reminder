@@ -18,6 +18,6 @@
         <item name="windowSplashScreenBackground">@color/launch_bg</item>
         <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_round</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
-        <item name="android:background">@drawable/splash_launch</item>
+        <item name="android:windowBackground">@drawable/splash_launch</item>
     </style>
 </resources>

@@ -24,6 +24,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Switch away from the cold-start launch theme before views/WebView popups inflate
+        setTheme(R.style.AppTheme_NoActionBar);
         registerPlugin(DayboardWidgetPlugin.class);
         super.onCreate(savedInstanceState);
         DayboardNotificationScheduler.ensureChannels(this);
@@ -49,10 +51,12 @@ public class MainActivity extends BridgeActivity {
         applySystemBarsInternal(isNight, initialBg);
 
         ViewCompat.setOnApplyWindowInsetsListener(contentView, (view, windowInsets) -> {
-            Insets insets = windowInsets.getInsets(
+            Insets sysInsets = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
             );
-            view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+            Insets imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+            int bottomPadding = Math.max(sysInsets.bottom, imeInsets.bottom);
+            view.setPadding(sysInsets.left, sysInsets.top, sysInsets.right, bottomPadding);
             return WindowInsetsCompat.CONSUMED;
         });
         ViewCompat.requestApplyInsets(contentView);
