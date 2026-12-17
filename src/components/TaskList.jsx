@@ -1,12 +1,15 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import {
   BarChart3,
   Bell,
   CheckCircle2,
+  FileText,
   GripVertical,
+  Loader2,
   Play,
   Sparkles,
   Timer,
+  Upload,
   X,
 } from 'lucide-react';
 import { formatLocalDate } from '../utils/dateUtils';
@@ -22,7 +25,12 @@ import {
   getDaysSinceExerciseLastLogged,
   getLastExerciseLog,
 } from '../utils/workoutUtils';
+import {
+  ATTACHMENT_KINDS,
+  normalizeTaskAttachments,
+} from '../utils/pdfAttachmentUtils';
 import OfficerSearchSelect from './OfficerSearchSelect';
+import { TaskAttachmentList } from './WorkPdfSection';
 
 // Define the matching theme tint for hover per column
 const COLUMN_HOVER_TINTS = {
@@ -67,6 +75,9 @@ export default function TaskList({
   activeFocusTaskId = null,
   onTouchTask,
   onAddWorkNote,
+  onUploadTaskPdf,
+  onDownloadTaskPdf,
+  onDeleteTaskPdf,
   onOpenReminder,
   onTagClick,
   onOfficerClick,
@@ -96,6 +107,14 @@ export default function TaskList({
   const [savingSubtaskParentId, setSavingSubtaskParentId] = useState(null);
   const [officerPickerTaskId, setOfficerPickerTaskId] = useState(null);
   const [savingOfficerTaskId, setSavingOfficerTaskId] = useState(null);
+  const [pdfTaskId, setPdfTaskId] = useState(null);
+  const [pdfKind, setPdfKind] = useState(ATTACHMENT_KINDS.INITIATING);
+  const [pdfLabel, setPdfLabel] = useState('');
+  const [pdfError, setPdfError] = useState('');
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [downloadingPdfId, setDownloadingPdfId] = useState(null);
+  const [deletingPdfId, setDeletingPdfId] = useState(null);
+  const [expandedPdfs, setExpandedPdfs] = useState({});
 
   const subtasksByParent = useMemo(() => {
     const map = new Map();
@@ -112,6 +131,60 @@ export default function TaskList({
     setNoteTaskId((curr) => (curr === taskId ? null : taskId));
     setNoteDraft('');
     setNoteError('');
+  };
+
+  const openPdfDrawer = (task) => {
+    const existing = normalizeTaskAttachments(task.attachments);
+    const hasInitiating = existing.some((a) => a.kind === ATTACHMENT_KINDS.INITIATING);
+    setPdfTaskId((curr) => (curr === task.id ? null : task.id));
+    setPdfKind(hasInitiating ? ATTACHMENT_KINDS.PROGRESS : ATTACHMENT_KINDS.INITIATING);
+    setPdfLabel('');
+    setPdfError('');
+  };
+
+  const handleInlinePdfFiles = async (task, fileList) => {
+    const file = fileList?.[0];
+    if (!file || !onUploadTaskPdf || uploadingPdf) return;
+    setUploadingPdf(true);
+    setPdfError('');
+    try {
+      const result = await onUploadTaskPdf(task, {
+        kind: pdfKind,
+        label: pdfLabel.trim(),
+        file,
+      });
+      if (result?.ok) {
+        setPdfLabel('');
+        setPdfTaskId(null);
+        setExpandedPdfs((prev) => ({ ...prev, [task.id]: true }));
+      } else {
+        setPdfError(result?.error || 'Could not upload PDF.');
+      }
+    } catch (err) {
+      setPdfError(err?.message || 'Could not upload PDF.');
+    } finally {
+      setUploadingPdf(false);
+    }
+  };
+
+  const handleDownloadPdf = async (att) => {
+    if (!onDownloadTaskPdf || downloadingPdfId) return;
+    setDownloadingPdfId(att.id);
+    try {
+      await onDownloadTaskPdf(att);
+    } finally {
+      setDownloadingPdfId(null);
+    }
+  };
+
+  const handleDeletePdf = async (task, att) => {
+    if (!onDeleteTaskPdf || deletingPdfId) return;
+    setDeletingPdfId(att.id);
+    try {
+      await onDeleteTaskPdf(task, att);
+    } finally {
+      setDeletingPdfId(null);
+    }
   };
 
   const handleSaveNote = async (e, task) => {
@@ -247,9 +320,20 @@ export default function TaskList({
     );
   }
 
+  const isSearchActive = Boolean(searchQuery.trim());
+  const firstCompletedIndex = isSearchActive
+    ? rootTasks.findIndex((t) => t.column === 'completed')
+    : -1;
+  const completedInResultsCount =
+    firstCompletedIndex >= 0
+      ? rootTasks.filter((t) => t.column === 'completed').length
+      : 0;
+
   return (
     <div className="flex flex-col gap-3 sm:gap-3.5">
       {rootTasks.map((task, index) => {
+        const showCompletedSearchDivider =
+          isSearchActive && firstCompletedIndex >= 0 && index === firstCompletedIndex;
         const subtasks = subtasksByParent.get(task.id) || [];
         const isExpanded =
           Boolean(expandedTasks[task.id]) ||
@@ -299,6 +383,12 @@ export default function TaskList({
           setExpandedRemarks((prev) => ({ ...prev, [task.id]: !prev[task.id] }));
         const progressNotes = normalizeProgressNotes(task.progressNotes);
         const visibleProgressNotes = isRemarkExpanded ? progressNotes : progressNotes.slice(-1);
+        const taskAttachments = normalizeTaskAttachments(task.attachments);
+        const isPdfsExpanded = Boolean(expandedPdfs[task.id]);
+        const visibleAttachments =
+          isPdfsExpanded || taskAttachments.length <= 2
+            ? taskAttachments
+            : taskAttachments.slice(-2);
 
         const workAgeBadgeClass =
           daysSinceAction === 0
@@ -310,8 +400,17 @@ export default function TaskList({
                 : 'bg-coral-soft text-coral border-coral/25';
 
         return (
+          <Fragment key={task.id}>
+            {showCompletedSearchDivider && (
+              <div className="flex items-center gap-2.5 pt-2 pb-0.5">
+                <div className="flex-1 border-t border-line" />
+                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-emerald-700">
+                  Marked / Completed ({completedInResultsCount})
+                </span>
+                <div className="flex-1 border-t border-line" />
+              </div>
+            )}
           <div
-            key={task.id}
             style={{ '--stagger-i': index }}
             draggable={!isCompleted && !!onReorder}
             onDragStart={(e) => handleDragStart(e, task.id)}
@@ -436,6 +535,31 @@ export default function TaskList({
                           aria-expanded={isRemarkExpanded}
                         >
                           {isRemarkExpanded ? 'Show latest only' : `Show all ${progressNotes.length} notes`}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {taskAttachments.length > 0 && (
+                    <div className="mt-2">
+                      <TaskAttachmentList
+                        attachments={visibleAttachments}
+                        onDownload={onDownloadTaskPdf ? handleDownloadPdf : undefined}
+                        onDelete={!isCompleted && onDeleteTaskPdf ? (att) => handleDeletePdf(task, att) : undefined}
+                        downloadingId={downloadingPdfId}
+                        deletingId={deletingPdfId}
+                        compact
+                      />
+                      {taskAttachments.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setExpandedPdfs((prev) => ({ ...prev, [task.id]: !prev[task.id] }));
+                          }}
+                          className="mt-1 text-[11px] font-semibold text-violet hover:underline"
+                          aria-expanded={isPdfsExpanded}
+                        >
+                          {isPdfsExpanded ? 'Show fewer PDFs' : `Show all ${taskAttachments.length} PDFs`}
                         </button>
                       )}
                     </div>
@@ -587,6 +711,25 @@ export default function TaskList({
                           aria-expanded={noteTaskId === task.id}
                         >
                           <span>+ Note</span>
+                        </button>
+                      )}
+                      {showWorkAge && onUploadTaskPdf && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openPdfDrawer(task);
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition active:scale-95 ${
+                            pdfTaskId === task.id
+                              ? 'bg-violet text-white border-violet'
+                              : 'bg-violet-soft/75 text-violet border-violet/30 hover:bg-violet hover:text-white'
+                          }`}
+                          title="Attach initiating or progress PDF to Google Drive"
+                          aria-expanded={pdfTaskId === task.id}
+                        >
+                          <FileText className="w-3 h-3" strokeWidth={2.2} />
+                          <span>+ PDF</span>
                         </button>
                       )}
                       {showWorkAge && onAssignOfficer && officers.length > 0 && (
@@ -892,6 +1035,84 @@ export default function TaskList({
               </form>
             )}
 
+            {pdfTaskId === task.id && showWorkAge && onUploadTaskPdf && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="mt-3 pt-3 border-t border-line/60 flex flex-col gap-2 animate-fade-in"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <select
+                    value={pdfKind}
+                    onChange={(e) => setPdfKind(e.target.value)}
+                    disabled={uploadingPdf}
+                    aria-label="PDF attachment type"
+                    className="rounded-xl border border-violet/30 bg-paper px-2.5 py-2 text-xs font-semibold text-ink outline-none focus:border-violet"
+                  >
+                    <option value={ATTACHMENT_KINDS.INITIATING}>Initiating PDF</option>
+                    <option value={ATTACHMENT_KINDS.PROGRESS}>Progress PDF</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={pdfLabel}
+                    disabled={uploadingPdf}
+                    onChange={(e) => {
+                      setPdfLabel(e.target.value);
+                      if (pdfError) setPdfError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setPdfTaskId(null);
+                      }
+                    }}
+                    placeholder={
+                      pdfKind === ATTACHMENT_KINDS.INITIATING
+                        ? 'Optional label (e.g. Initiating Order)...'
+                        : 'Optional progress note (e.g. Reply received)...'
+                    }
+                    className="min-w-0 flex-1 rounded-xl border border-violet/30 bg-mist/40 px-3 py-2 text-base sm:text-xs text-ink placeholder:text-ink-faint outline-none focus:border-violet focus:bg-paper transition"
+                  />
+                  <div className="flex items-center gap-1.5 justify-end flex-none">
+                    <button
+                      type="button"
+                      disabled={uploadingPdf}
+                      onClick={() => setPdfTaskId(null)}
+                      className="h-8 px-3 rounded-xl bg-mist text-ink-soft hover:text-ink text-xs font-semibold transition active:scale-95"
+                    >
+                      Cancel
+                    </button>
+                    <label
+                      className={`h-8 px-3.5 rounded-xl bg-violet text-white hover:brightness-105 text-xs font-semibold transition active:scale-95 inline-flex items-center gap-1.5 cursor-pointer ${
+                        uploadingPdf ? 'opacity-60 pointer-events-none' : ''
+                      }`}
+                    >
+                      {uploadingPdf ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" strokeWidth={2.2} />
+                      )}
+                      <span>{uploadingPdf ? 'Uploading...' : 'Choose PDF'}</span>
+                      <input
+                        type="file"
+                        accept=".pdf,application/pdf"
+                        disabled={uploadingPdf}
+                        onChange={(e) => {
+                          handleInlinePdfFiles(task, e.target.files);
+                          e.target.value = '';
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+                {pdfError && (
+                  <p className="m-0 text-[11px] font-medium text-coral" role="alert">
+                    {pdfError}
+                  </p>
+                )}
+              </div>
+            )}
+
             {((isExpanded && subtasks.length > 0) || showInlineSubtaskComposer) && (
               <div className="subtask-drawer-enter mt-3 pl-5 sm:pl-8 border-t border-line/50 pt-2.5 flex flex-col gap-2">
                 {subtasks.map(sub => {
@@ -985,6 +1206,7 @@ export default function TaskList({
               </div>
             )}
           </div>
+          </Fragment>
         );
       })}
     </div>

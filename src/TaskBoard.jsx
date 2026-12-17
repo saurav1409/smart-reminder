@@ -24,6 +24,7 @@ import {
   doc,
   onSnapshot,
   query,
+  setDoc,
   updateDoc,
   where,
   writeBatch,
@@ -100,6 +101,22 @@ import {
   sortWorkTasks,
   WORK_SORT_OPTIONS,
 } from './utils/taskReminderUtils';
+import {
+  buildTaskAttachmentRecord,
+  inspectWorkPdfFile,
+  MAX_TASK_ATTACHMENTS,
+  normalizeTaskAttachments,
+  triggerPdfDownload,
+} from './utils/pdfAttachmentUtils';
+import {
+  deletePdfFromDrive,
+  downloadPdfFromDrive,
+  ensureDriveSession,
+  ensureWorkTaskDriveFolder,
+  resolveGoogleDriveClientId,
+  saveLocalGoogleDriveClientId,
+  uploadPdfToDrive,
+} from './utils/googleDrive';
 import { filterTasksBySearch } from './utils/taskSearchUtils';
 import {
   clearNotificationActionFromUrl,
@@ -194,6 +211,7 @@ export default function TaskBoard({ user }) {
   const [watchlist, setWatchlist] = useState([]);
   const [exercisesList, setExercisesList] = useState([]);
   const [officersList, setOfficersList] = useState([]);
+  const [driveSettings, setDriveSettings] = useState({});
   const [currentView, setCurrentView] = useState('board');
   const [activeTab, setActiveTab] = useState(getSmartDefaultTab);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -408,6 +426,15 @@ export default function TaskBoard({ user }) {
         setOfficersList([]);
       }
     );
+    const unsubDriveSettings = onSnapshot(
+      doc(db, 'users', user.uid, 'meta', 'settings'),
+      (snap) => {
+        setDriveSettings(snap.exists() ? snap.data() || {} : {});
+      },
+      () => {
+        setDriveSettings({});
+      }
+    );
 
     return () => {
       unsubTasks();
@@ -415,6 +442,7 @@ export default function TaskBoard({ user }) {
       unsubWatchlist();
       unsubEx();
       unsubOfficers();
+      unsubDriveSettings();
     };
   }, [user]);
 
@@ -576,12 +604,12 @@ export default function TaskBoard({ user }) {
   const { tasks: allTasksFiltered, matchedSubtaskParentIds: allTasksMatchedSubtaskParentIds } = useMemo(
     () =>
       filterTasksBySearch(
-        allOpenRootTasks,
+        allTasksSearchQuery.trim() ? allActiveRootTasks : allOpenRootTasks,
         sortedTasks,
         allTasksSearchQuery,
         allTasksCategoryFilter
       ),
-    [allOpenRootTasks, sortedTasks, allTasksSearchQuery, allTasksCategoryFilter]
+    [allActiveRootTasks, allOpenRootTasks, sortedTasks, allTasksSearchQuery, allTasksCategoryFilter]
   );
   const isAllTasksFiltered = Boolean(allTasksSearchQuery.trim()) || allTasksCategoryFilter !== 'all';
 
@@ -926,6 +954,125 @@ export default function TaskBoard({ user }) {
       console.error('Failed to add work progress note:', err);
       showToast("Couldn't save progress note. Check your connection.", { type: 'error' });
       return { ok: false, error: "Couldn't save progress note. Please try again." };
+    }
+  };
+
+  const handleSaveDriveClientId = async (clientId) => {
+    const clean = saveLocalGoogleDriveClientId(clientId);
+    if (!user?.isAnonymous) {
+      await setDoc(
+        doc(db, 'users', user.uid, 'meta', 'settings'),
+        { google_drive_client_id: clean, updated_at: new Date().toISOString() },
+        { merge: true }
+      );
+    }
+    showToast(clean ? 'Google Drive Client ID saved' : 'Google Drive Client ID cleared');
+  };
+
+  const uploadStagedPdfsToTask = async (taskId, taskTitle, stagedList, existingAttachments = []) => {
+    if (!Array.isArray(stagedList) || stagedList.length === 0) return;
+    const normalizedExisting = normalizeTaskAttachments(existingAttachments);
+    if (normalizedExisting.length + stagedList.length > MAX_TASK_ATTACHMENTS) {
+      throw new Error(`Maximum of ${MAX_TASK_ATTACHMENTS} PDFs per task reached.`);
+    }
+
+    const clientId = resolveGoogleDriveClientId(driveSettings);
+    const session = await ensureDriveSession(clientId);
+    const { taskFolderId } = await ensureWorkTaskDriveFolder(
+      session.accessToken,
+      { id: taskId, content: taskTitle }
+    );
+
+    const newRecords = [];
+    try {
+      for (const item of stagedList) {
+        const uploaded = await uploadPdfToDrive(
+          session.accessToken,
+          taskFolderId,
+          item.fileName,
+          item.bytes
+        );
+        newRecords.push(
+          buildTaskAttachmentRecord({
+            kind: item.kind,
+            label: item.label,
+            fileName: uploaded.name || item.fileName,
+            driveFileId: uploaded.id,
+            driveFolderId: taskFolderId,
+            driveWebViewLink: uploaded.webViewLink,
+            sizeBytes: uploaded.sizeBytes || item.sizeBytes,
+            date: currentDate,
+          })
+        );
+      }
+    } finally {
+      if (newRecords.length > 0) {
+        const merged = normalizeTaskAttachments([
+          ...normalizedExisting,
+          ...newRecords,
+        ]);
+        await updateDoc(doc(db, 'tasks', taskId), {
+          attachments: merged,
+          lastActionAt: Date.now(),
+        });
+      }
+    }
+  };
+
+  const handleUploadTaskPdf = async (task, { kind, label, file }) => {
+    if (!task?.id || !file) return { ok: false, error: 'Missing task or file.' };
+    const existing = normalizeTaskAttachments(task.attachments);
+    if (existing.length >= MAX_TASK_ATTACHMENTS) {
+      return { ok: false, error: `Maximum of ${MAX_TASK_ATTACHMENTS} PDFs per task reached.` };
+    }
+    try {
+      const inspected = await inspectWorkPdfFile(file);
+      await uploadStagedPdfsToTask(
+        task.id,
+        task.content,
+        [{ kind, label, fileName: inspected.fileName, bytes: inspected.bytes, sizeBytes: inspected.sizeBytes }],
+        existing
+      );
+      showToast('PDF uploaded to Google Drive');
+      return { ok: true };
+    } catch (err) {
+      console.error('Failed to upload task PDF:', err);
+      const msg = err?.message || 'Could not upload PDF to Google Drive.';
+      showToast(msg, { type: 'error' });
+      return { ok: false, error: msg };
+    }
+  };
+
+  const handleDownloadTaskPdf = async (attachment) => {
+    if (!attachment?.driveFileId) return;
+    try {
+      const clientId = resolveGoogleDriveClientId(driveSettings);
+      const session = await ensureDriveSession(clientId);
+      const bytes = await downloadPdfFromDrive(session.accessToken, attachment.driveFileId);
+      triggerPdfDownload(bytes, attachment.fileName);
+    } catch (err) {
+      console.error('Failed to download task PDF:', err);
+      showToast(err?.message || 'Could not download PDF from Google Drive.', { type: 'error' });
+    }
+  };
+
+  const handleDeleteTaskPdf = async (task, attachment) => {
+    if (!task?.id || !attachment?.driveFileId) return;
+    try {
+      const clientId = resolveGoogleDriveClientId(driveSettings);
+      const session = await ensureDriveSession(clientId);
+      await deletePdfFromDrive(session.accessToken, attachment.driveFileId);
+      const remaining = normalizeTaskAttachments(task.attachments).filter(
+        (a) => a.id !== attachment.id
+      );
+      await updateDoc(doc(db, 'tasks', task.id), {
+        attachments: remaining.length > 0 ? remaining : null,
+        lastActionAt: Date.now(),
+      });
+      showToast('PDF deleted from Google Drive & task');
+    } catch (err) {
+      console.error('Failed to delete task PDF:', err);
+      showToast(err?.message || 'Could not delete PDF.', { type: 'error' });
     }
   };
 
@@ -1581,11 +1728,33 @@ export default function TaskBoard({ user }) {
   };
 
   const handleAddTask = async (newTaskData) => {
+    const { stagedPdfs = [], ...taskPayload } = newTaskData || {};
+    let taskId = null;
     try {
-      await createTaskWithSubtasks(user.uid, newTaskData);
+      taskId = await createTaskWithSubtasks(user.uid, taskPayload);
     } catch (err) {
       console.error('Failed to create task:', err);
-      showToast("Couldn't create task. Check your connection.", { type: 'error' });
+      showToast(err?.message || "Couldn't create task. Check your connection.", { type: 'error' });
+      throw err;
+    }
+
+    if (stagedPdfs.length > 0 && taskId) {
+      try {
+        await uploadStagedPdfsToTask(taskId, taskPayload.title, stagedPdfs, []);
+        showToast(
+          stagedPdfs.length === 1
+            ? 'Task created & PDF uploaded to Google Drive'
+            : `Task created & ${stagedPdfs.length} PDFs uploaded to Google Drive`
+        );
+      } catch (err) {
+        console.error('Task created, but PDF upload failed:', err);
+        showToast(
+          err?.message
+            ? `Task created, but PDF upload failed: ${err.message}`
+            : 'Task created, but PDF upload failed. Use "+ PDF" on the task card to retry.',
+          { type: 'error' }
+        );
+      }
     }
   };
 
@@ -1898,19 +2067,45 @@ export default function TaskBoard({ user }) {
   const handleUpdateTask = async (taskId, data, subTasks) => {
     const existingTask = tasks.find((task) => task.id === taskId);
     const existingSubtasks = tasks.filter((task) => task.parentId === taskId);
+    const { stagedPdfs = [], ...taskData } = data || {};
     try {
       await updateTaskWithSubtasks(
         user.uid,
         taskId,
         existingTask,
         existingSubtasks,
-        data,
+        taskData,
         subTasks,
         exercisesList
       );
     } catch (err) {
       console.error('Failed to update task:', err);
-      showToast("Couldn't save task changes. Check your connection.", { type: 'error' });
+      showToast(err?.message || "Couldn't save task changes. Check your connection.", { type: 'error' });
+      throw err;
+    }
+
+    if (stagedPdfs.length > 0) {
+      try {
+        await uploadStagedPdfsToTask(
+          taskId,
+          taskData.title,
+          stagedPdfs,
+          existingTask?.attachments || []
+        );
+        showToast(
+          stagedPdfs.length === 1
+            ? 'Task updated & PDF uploaded to Google Drive'
+            : `Task updated & ${stagedPdfs.length} PDFs uploaded to Google Drive`
+        );
+      } catch (err) {
+        console.error('Task updated, but PDF upload failed:', err);
+        showToast(
+          err?.message
+            ? `Task saved, but PDF upload failed: ${err.message}`
+            : 'Task saved, but PDF upload failed. Use "+ PDF" on the task card to retry.',
+          { type: 'error' }
+        );
+      }
     }
   };
 
@@ -2736,6 +2931,9 @@ export default function TaskBoard({ user }) {
                       activeFocusTaskId={activeFocusTask?.id || null}
                       onTouchTask={handleTouchTask}
                       onAddWorkNote={handleAddWorkNote}
+                      onUploadTaskPdf={handleUploadTaskPdf}
+                      onDownloadTaskPdf={handleDownloadTaskPdf}
+                      onDeleteTaskPdf={handleDeleteTaskPdf}
                       onAssignOfficer={handleAssignOfficer}
                       officers={officersList}
                       onOpenReminder={setReminderModalTask}
@@ -2853,7 +3051,7 @@ export default function TaskBoard({ user }) {
                     </div>
                   </div>
 
-                  {allOpenRootTasks.length > 0 && (
+                  {allActiveRootTasks.length > 0 && (
                     <div className="mb-5 flex flex-col gap-3">
                       <div className="flex items-center gap-2 rounded-2xl border border-line bg-mist/45 px-3 py-1.5">
                         <span className="px-1 text-ink-faint" aria-hidden="true">⌕</span>
@@ -2899,7 +3097,7 @@ export default function TaskBoard({ user }) {
                     </div>
                   )}
 
-                  {allOpenRootTasks.length === 0 ? (
+                  {allActiveRootTasks.length === 0 ? (
                     <div className="py-24 text-center text-ink-faint font-medium">No tasks recorded yet.</div>
                   ) : allTasksFiltered.length === 0 ? (
                     <div className="py-20 text-center text-ink-faint font-medium text-sm">
@@ -2944,6 +3142,9 @@ export default function TaskBoard({ user }) {
                       activeFocusTaskId={activeFocusTask?.id || null}
                       onTouchTask={handleTouchTask}
                       onAddWorkNote={handleAddWorkNote}
+                      onUploadTaskPdf={handleUploadTaskPdf}
+                      onDownloadTaskPdf={handleDownloadTaskPdf}
+                      onDeleteTaskPdf={handleDeleteTaskPdf}
                       onAssignOfficer={handleAssignOfficer}
                       officers={officersList}
                       onOpenReminder={setReminderModalTask}
@@ -2970,6 +3171,7 @@ export default function TaskBoard({ user }) {
                 allTasks={sortedTasks}
                 columnMeta={COLUMN_META}
                 onRestore={handleComplete}
+                onDownloadTaskPdf={handleDownloadTaskPdf}
               />
             )}
 
@@ -3081,12 +3283,16 @@ export default function TaskBoard({ user }) {
               onAdd={handleAddTask}
               onUpdate={handleUpdateTask}
               onSaveAsTemplate={handleSaveAsTemplate}
-              taskToEdit={taskToEdit}
+              taskToEdit={taskToEdit ? (tasks.find((t) => t.id === taskToEdit.id) || taskToEdit) : null}
               existingSubtasks={taskToEdit ? tasks.filter((t) => t.parentId === taskToEdit.id) : []}
               existingTitles={existingTitles}
               officers={officersList}
               user={user}
               defaultCategory={activeTab}
+              driveSettings={driveSettings}
+              onDownloadTaskPdf={handleDownloadTaskPdf}
+              onDeleteTaskPdf={handleDeleteTaskPdf}
+              onSaveDriveClientId={handleSaveDriveClientId}
             />
           </Suspense>
         )}

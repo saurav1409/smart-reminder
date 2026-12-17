@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { db } from '../firebase';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { getRoutineListAt, normalizeRoutineLists } from '../routineUtils';
@@ -6,8 +7,10 @@ import { formatLocalDate, getSelectedWeekdays, WEEKDAYS_MONDAY_FIRST as WEEKDAYS
 import { buildSnoozeDateTime, buildTomorrowMorningDateTime, normalizeTags } from '../utils/taskReminderUtils';
 import ModalShell from './ModalShell';
 import OfficerSearchSelect from './OfficerSearchSelect';
+import { WorkPdfModalSection } from './WorkPdfSection';
+import { ensureDriveSession, resolveGoogleDriveClientId } from '../utils/googleDrive';
 
-export default function AddTaskModal({ isOpen, onClose, onAdd, onUpdate, onSaveAsTemplate, taskToEdit, existingSubtasks = [], existingTitles = [], officers = [], user, defaultCategory }) {
+export default function AddTaskModal({ isOpen, onClose, onAdd, onUpdate, onSaveAsTemplate, taskToEdit, existingSubtasks = [], existingTitles = [], officers = [], user, defaultCategory, driveSettings = {}, onDownloadTaskPdf, onDeleteTaskPdf, onSaveDriveClientId }) {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState(defaultCategory || 'today');
   const [frequency, setFrequency] = useState('One Time');
@@ -33,7 +36,18 @@ export default function AddTaskModal({ isOpen, onClose, onAdd, onUpdate, onSaveA
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [formError, setFormError] = useState('');
   const [showAdditionalDetails, setShowAdditionalDetails] = useState(false);
-  const [titleFocused, setTitleFocused] = useState(false);
+  const [stagedPdfs, setStagedPdfs] = useState([]);
+  const [savingWithPdfs, setSavingWithPdfs] = useState(false);
+  const [showTitleSuggestions, setShowTitleSuggestions] = useState(false);
+
+  const filteredTitleSuggestions = useMemo(() => {
+    if (!Array.isArray(existingTitles) || existingTitles.length === 0) return [];
+    const q = title.trim().toLowerCase();
+    const matches = q
+      ? existingTitles.filter((t) => t.toLowerCase().includes(q) && t.toLowerCase() !== q)
+      : existingTitles;
+    return matches.slice(0, 12);
+  }, [existingTitles, title]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -87,6 +101,8 @@ export default function AddTaskModal({ isOpen, onClose, onAdd, onUpdate, onSaveA
       setSelectedTemplateId('');
       setFormError('');
       setShowAdditionalDetails(false);
+      setStagedPdfs([]);
+      setSavingWithPdfs(false);
     } else {
       setTitle('');
       setCategory(defaultCategory || 'today');
@@ -109,6 +125,8 @@ export default function AddTaskModal({ isOpen, onClose, onAdd, onUpdate, onSaveA
       setSelectedTemplateId('');
       setFormError('');
       setShowAdditionalDetails(false);
+      setStagedPdfs([]);
+      setSavingWithPdfs(false);
     }
     // Reset the form only when the modal opens or switches task; re-running on
     // background data changes (snapshots, tab changes) wipes what the user typed.
@@ -246,8 +264,9 @@ export default function AddTaskModal({ isOpen, onClose, onAdd, onUpdate, onSaveA
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (savingWithPdfs) return;
     setFormError('');
     if (!title.trim()) {
       setFormError('Please enter a task title.');
@@ -343,7 +362,30 @@ export default function AddTaskModal({ isOpen, onClose, onAdd, onUpdate, onSaveA
       subTasks: taskType === 'routine'
         ? activeRoutine.list.subTasks
         : subTasks.map(i => typeof i === 'string' ? i : i.content),
+      stagedPdfs: category === 'work' && taskType !== 'routine' ? stagedPdfs : [],
     };
+
+    if (payload.stagedPdfs.length > 0) {
+      setSavingWithPdfs(true);
+      try {
+        await ensureDriveSession(resolveGoogleDriveClientId(driveSettings));
+        if (taskToEdit) {
+          await onUpdate(
+            taskToEdit.id,
+            payload,
+            taskType === 'routine' ? getRoutineSubTaskEntries(payload.subTasks) : subTasks
+          );
+        } else {
+          await onAdd(payload);
+        }
+        onClose();
+      } catch (err) {
+        setFormError(err?.message || 'Could not upload PDF(s) to Google Drive.');
+      } finally {
+        setSavingWithPdfs(false);
+      }
+      return;
+    }
 
     if (taskToEdit) {
       onUpdate(
@@ -422,53 +464,105 @@ export default function AddTaskModal({ isOpen, onClose, onAdd, onUpdate, onSaveA
             <label htmlFor="modal-task-title" className="block font-semibold text-xs text-ink-soft uppercase tracking-wider mb-1.5">
               Task Title *
             </label>
-            <input
-              id="modal-task-title"
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              onFocus={() => setTitleFocused(true)}
-              onBlur={() => setTimeout(() => setTitleFocused(false), 120)}
-              placeholder="What needs to be done?"
-              className="w-full bg-mist border border-line rounded-xl px-4 py-3 text-base sm:text-sm text-ink focus:outline-none focus:border-violet focus:bg-paper font-medium transition"
-              autoComplete="off"
-              autoFocus={!taskToEdit}
-              required
-            />
-            {titleFocused && title.trim().length >= 2 && existingTitles.length > 0 && (() => {
-              const needle = title.trim().toLowerCase();
-              const matches = existingTitles
-                .filter((t) => {
-                  const lower = t.toLowerCase();
-                  return lower.includes(needle) && lower !== needle;
-                })
-                .slice(0, 5);
-              if (matches.length === 0) return null;
-              return (
-                <ul
-                  role="listbox"
-                  aria-label="Matching previous tasks"
-                  className="mt-1.5 rounded-xl border border-line bg-paper shadow-lg overflow-hidden divide-y divide-line/60"
+            <div className="relative">
+              <input
+                id="modal-task-title"
+                type="text"
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  if (existingTitles.length > 0) setShowTitleSuggestions(true);
+                }}
+                onFocus={() => {
+                  if (existingTitles.length > 0) setShowTitleSuggestions(true);
+                }}
+                onBlur={() => {
+                  window.setTimeout(() => setShowTitleSuggestions(false), 150);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && showTitleSuggestions) {
+                    e.stopPropagation();
+                    setShowTitleSuggestions(false);
+                  }
+                }}
+                placeholder="What needs to be done?"
+                className={`w-full bg-mist border border-line rounded-xl px-4 py-3 ${
+                  existingTitles.length > 0 ? 'pr-10' : ''
+                } text-base sm:text-sm text-ink focus:outline-none focus:border-violet focus:bg-paper font-medium transition`}
+                autoComplete="off"
+                autoFocus={!taskToEdit}
+                required
+              />
+              {existingTitles.length > 0 && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setShowTitleSuggestions((prev) => !prev);
+                  }}
+                  aria-label="Toggle task title suggestions"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-ink-muted hover:text-ink transition"
                 >
-                  {matches.map((suggestion) => (
-                    <li key={suggestion}>
-                      <button
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          setTitle(suggestion);
-                          setTitleFocused(false);
-                        }}
-                        className="w-full text-left px-3.5 py-2.5 text-sm text-ink hover:bg-violet-soft/60 hover:text-violet transition truncate"
-                      >
-                        {suggestion}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              );
-            })()}
+                  <ChevronDown className={`w-4 h-4 transition-transform ${showTitleSuggestions ? 'rotate-180' : ''}`} />
+                </button>
+              )}
+            </div>
+            {showTitleSuggestions && filteredTitleSuggestions.length > 0 && (
+              <ul
+                role="listbox"
+                aria-label="Existing task titles"
+                className="absolute left-0 right-0 z-30 mt-1.5 max-h-52 overflow-y-auto rounded-xl border border-line bg-paper shadow-lg divide-y divide-line/60"
+              >
+                {filteredTitleSuggestions.map((existingTitle) => (
+                  <li key={existingTitle}>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setTitle(existingTitle);
+                        setShowTitleSuggestions(false);
+                      }}
+                      className="w-full text-left px-3.5 py-2.5 text-sm text-ink hover:bg-mist active:bg-violet-soft/60 transition truncate"
+                    >
+                      {existingTitle}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
+
+          {/* 1b. Quick Category Selector (keeps Work PDF option immediately accessible from any tab) */}
+          {taskType !== 'routine' && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint mr-1">
+                Category:
+              </span>
+              {[
+                { id: 'today', label: 'Skills / Today' },
+                { id: 'work', label: 'Work' },
+                { id: 'workout', label: 'Workout' },
+                { id: 'habit', label: 'Habit' },
+              ].map((opt) => {
+                const active = category === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setCategory(opt.id)}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold border transition cursor-pointer ${
+                      active
+                        ? 'bg-violet text-white border-violet shadow-sm'
+                        : 'bg-mist/70 text-ink-soft border-line hover:border-violet/40 hover:text-ink'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* 2. Reminder */}
           <div>
@@ -510,6 +604,26 @@ export default function AddTaskModal({ isOpen, onClose, onAdd, onUpdate, onSaveA
               className="w-full bg-mist border border-line rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-ink focus:outline-none focus:border-violet focus:bg-paper transition"
             />
           </div>
+
+          {/* 2b. Work PDFs (Google Drive) */}
+          {category === 'work' && taskType !== 'routine' && (
+            <WorkPdfModalSection
+              existingAttachments={taskToEdit?.attachments || []}
+              stagedPdfs={stagedPdfs}
+              onAddStagedPdf={(item) => setStagedPdfs((prev) => [...prev, item])}
+              onRemoveStagedPdf={(uid) =>
+                setStagedPdfs((prev) => prev.filter((item) => item.uid !== uid))
+              }
+              onDownloadExisting={onDownloadTaskPdf}
+              onDeleteExisting={
+                taskToEdit && onDeleteTaskPdf
+                  ? (att) => onDeleteTaskPdf(taskToEdit, att)
+                  : undefined
+              }
+              driveSettings={driveSettings}
+              onSaveDriveClientId={onSaveDriveClientId}
+            />
+          )}
 
           {/* 3. Collapsible Additional Details */}
           <div className="rounded-2xl border border-line bg-mist/35">
@@ -1026,9 +1140,14 @@ export default function AddTaskModal({ isOpen, onClose, onAdd, onUpdate, onSaveA
               </button>
               <button
                 type="submit"
-                className="px-6 py-2.5 rounded-xl bg-violet text-white font-semibold text-sm hover:opacity-90 transition shadow-sm active:scale-95"
+                disabled={savingWithPdfs}
+                className="px-6 py-2.5 rounded-xl bg-violet text-white font-semibold text-sm hover:opacity-90 transition shadow-sm active:scale-95 disabled:opacity-60"
               >
-                {taskToEdit ? 'Save Changes' : 'Create Task'}
+                {savingWithPdfs
+                  ? 'Uploading PDF & Saving...'
+                  : taskToEdit
+                    ? 'Save Changes'
+                    : 'Create Task'}
               </button>
             </div>
           </div>

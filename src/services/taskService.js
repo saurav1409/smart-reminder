@@ -307,6 +307,9 @@ export async function createTaskWithSubtasks(userId, newTaskData) {
       officerFileNo: newTaskData.officerFileNo || null,
       targetHours: newTaskData.targetHours || null,
       targetDate: newTaskData.targetDate || null,
+      ...(Array.isArray(newTaskData.attachments) && newTaskData.attachments.length > 0
+        ? { attachments: newTaskData.attachments }
+        : {}),
       isMain: true,
       isDeleted: false,
       userId,
@@ -338,6 +341,7 @@ export async function createTaskWithSubtasks(userId, newTaskData) {
     });
 
   await commitOperationsInChunks(operations);
+  return mainTaskRef.id;
 }
 
 export async function updateTaskWithSubtasks(
@@ -378,6 +382,14 @@ export async function updateTaskWithSubtasks(
       officerFileNo: data.officerFileNo || null,
       targetHours: data.targetHours || null,
       targetDate: data.targetDate || null,
+      ...(data.attachments !== undefined
+        ? {
+            attachments:
+              Array.isArray(data.attachments) && data.attachments.length > 0
+                ? data.attachments
+                : null,
+          }
+        : {}),
     })
   );
 

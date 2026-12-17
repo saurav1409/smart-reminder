@@ -1,7 +1,7 @@
 // Pure serialization and ID-remapping helpers for Excel backups (unit-testable without Firebase).
 
 export const EXCEL_JSON_FIELDS = {
-  tasks: ['recurrenceData', 'workoutMetrics', 'workoutLogs', 'habitLogs', 'skippedDates', 'completedDates', 'routineLists', 'tags', 'progressNotes'],
+  tasks: ['recurrenceData', 'workoutMetrics', 'workoutLogs', 'habitLogs', 'skippedDates', 'completedDates', 'routineLists', 'tags', 'progressNotes', 'attachments'],
   exercises: ['recurrenceData'],
   medicines: ['times', 'recurrenceData'],
   templates: ['subTasks'],

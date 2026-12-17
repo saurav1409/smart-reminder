@@ -62,6 +62,7 @@ service cloud.firestore {
     //   - officerName: string | null (optional, <= 300 chars, mutable on update)
     //   - officerFileNo: string | null (optional, <= 200 chars, mutable on update)
     //   - progressNotes: list | null (optional, <= 1000 items of {date, text, at}, mutable on update)
+    //   - attachments: list | null (optional, <= 50 items of Google Drive PDF metadata, mutable on update)
     //
     // Collection: exercises
     // Document ID: auto-generated
@@ -207,6 +208,8 @@ service cloud.firestore {
     //   Document ID: "settings"
     //   Fields:
     //     - Up to 50 office configuration keys (strings <= 5000 chars)
+    //     - google_drive_client_id: string (optional, <= 300 chars)
+    //     - google_drive_root_folder_id: string (optional, <= 200 chars)
     //     - updated_at: string (optional, <= 100 chars)
     //     - seeded: bool (optional)
     //     - Reserved security keys (role, roles, isAdmin, admin, permissions, uid) forbidden.
@@ -233,6 +236,24 @@ service cloud.firestore {
     //     - created_at: string (required, 1..100 chars, immutable)
     //     - action: string (optional, 'download' or 'copy')
     //     - form_snapshot_json: string (optional, <= 100000 chars)
+    //
+    // Collection 3b: users/{uid}/officers/{officerId}/attachments/{attachmentId}
+    //   Document ID: String(id) (numeric string, 1-20 digits)
+    //   Parent guard: requires parent officer document to exist via existsAfter().
+    //   Fields (strict 13-field allowlist):
+    //     - id: int (required, >= 0, matches attachmentId, immutable)
+    //     - officer_id: int (required, >= 0, matches parent officerId, immutable)
+    //     - category_key: string (required, 1..60 chars)
+    //     - category_label: string (required, 1..150 chars)
+    //     - custom_title: string (optional, <= 200 chars)
+    //     - file_name: string (required, 1..300 chars)
+    //     - drive_file_id: string (required, 1..200 chars, immutable)
+    //     - drive_folder_id: string (optional, <= 200 chars)
+    //     - drive_web_view_link: string (optional, <= 500 chars, empty or https:// URL)
+    //     - page_count: int (required, 1..60)
+    //     - size_bytes: int (required, 0..52428800; 50 MB max)
+    //     - sort_order: int (optional, -10000..100000)
+    //     - uploaded_at: string (required, 1..100 chars, immutable)
     //
     // Collection 4: users/{uid}/stations/{stationId}
     //   Document ID: string
@@ -393,7 +414,7 @@ service cloud.firestore {
           'createdAt', 'skippedDates', 'completedDates', 'workoutMetrics',
           'workoutLogs', 'habitLogs', 'lastActionAt', 'reminderAt',
           'dueDate', 'tags', 'officerId', 'officerName', 'officerFileNo',
-          'progressNotes'
+          'progressNotes', 'attachments'
         ]) &&
         hasRequiredFields(['userId', 'content', 'column']) &&
         validString(data.userId, 1, 128) &&
@@ -448,7 +469,9 @@ service cloud.firestore {
         isOptionalNullableString(data, 'officerName', 300) &&
         isOptionalNullableString(data, 'officerFileNo', 200) &&
         (!('progressNotes' in data) || data.progressNotes == null ||
-          (data.progressNotes is list && data.progressNotes.size() <= 1000));
+          (data.progressNotes is list && data.progressNotes.size() <= 1000)) &&
+        (!('attachments' in data) || data.attachments == null ||
+          (data.attachments is list && data.attachments.size() <= 50));
     }
 
     function isValidExercise(data) {
@@ -682,7 +705,7 @@ service cloud.firestore {
     // Part B Domain Validators — PA-II Order Studio (create & update)
     // ===============================================================
 
-    // 1. Office Settings (`users/{uid}/meta/settings`) — ~85 expressions
+    // 1. Office Settings (`users/{uid}/meta/settings`) — ~105 expressions
     function isValidSettings(data) {
       return data.keys().size() <= 50 &&
              !data.keys().hasAny(['role', 'roles', 'isAdmin', 'admin', 'permissions', 'uid']) &&
@@ -691,7 +714,9 @@ service cloud.firestore {
              (!('ao_name' in data) || (data.ao_name is string && data.ao_name.size() <= 300)) &&
              (!('financial_year' in data) || (data.financial_year is string && data.financial_year.size() <= 50)) &&
              (!('budget_head_hq' in data) || (data.budget_head_hq is string && data.budget_head_hq.size() <= 5000)) &&
-             (!('budget_head_mission' in data) || (data.budget_head_mission is string && data.budget_head_mission.size() <= 5000));
+             (!('budget_head_mission' in data) || (data.budget_head_mission is string && data.budget_head_mission.size() <= 5000)) &&
+             (!('google_drive_client_id' in data) || (data.google_drive_client_id is string && data.google_drive_client_id.size() <= 300)) &&
+             (!('google_drive_root_folder_id' in data) || (data.google_drive_root_folder_id is string && data.google_drive_root_folder_id.size() <= 200));
     }
 
     // 2. Officer Case (`users/{uid}/officers/{officerId}`) — ~235 expressions
@@ -749,6 +774,37 @@ service cloud.firestore {
              data.created_at is string && data.created_at.size() > 0 && data.created_at.size() <= 100 &&
              (!('action' in data) || (data.action is string && data.action in ['download', 'copy'])) &&
              (!('form_snapshot_json' in data) || (data.form_snapshot_json is string && data.form_snapshot_json.size() <= 100000));
+    }
+
+    // 3b. Google Drive PDF Attachment Metadata (`users/{uid}/officers/{officerId}/attachments/{attachmentId}`) — ~160 expressions
+    function isValidAttachment(data, officerId, attachmentId) {
+      return attachmentId.matches('^[0-9]{1,20}$') &&
+             data.keys().hasOnly([
+               'id', 'officer_id', 'category_key', 'category_label', 'custom_title',
+               'file_name', 'drive_file_id', 'drive_folder_id', 'drive_web_view_link',
+               'page_count', 'size_bytes', 'sort_order', 'uploaded_at'
+             ]) &&
+             data.keys().hasAll([
+               'id', 'officer_id', 'category_key', 'category_label', 'file_name',
+               'drive_file_id', 'page_count', 'size_bytes', 'uploaded_at'
+             ]) &&
+             data.id is int &&
+             data.id >= 0 &&
+             string(data.id) == attachmentId &&
+             data.officer_id is int &&
+             data.officer_id >= 0 &&
+             string(data.officer_id) == officerId &&
+             data.category_key is string && data.category_key.size() > 0 && data.category_key.size() <= 60 &&
+             data.category_label is string && data.category_label.size() > 0 && data.category_label.size() <= 150 &&
+             (!('custom_title' in data) || (data.custom_title is string && data.custom_title.size() <= 200)) &&
+             data.file_name is string && data.file_name.size() > 0 && data.file_name.size() <= 300 &&
+             data.drive_file_id is string && data.drive_file_id.size() > 0 && data.drive_file_id.size() <= 200 &&
+             (!('drive_folder_id' in data) || (data.drive_folder_id is string && data.drive_folder_id.size() <= 200)) &&
+             (!('drive_web_view_link' in data) || (data.drive_web_view_link is string && data.drive_web_view_link.size() <= 500 && (data.drive_web_view_link == '' || data.drive_web_view_link.matches('^https://.*')))) &&
+             data.page_count is int && data.page_count >= 1 && data.page_count <= 60 &&
+             data.size_bytes is int && data.size_bytes >= 0 && data.size_bytes <= 52428800 &&
+             (!('sort_order' in data) || (data.sort_order is int && data.sort_order >= -10000 && data.sort_order <= 100000)) &&
+             data.uploaded_at is string && data.uploaded_at.size() > 0 && data.uploaded_at.size() <= 100;
     }
 
     // 4. Station / Mission Master (`users/{uid}/stations/{stationId}`) — ~125 expressions
@@ -962,6 +1018,19 @@ service cloud.firestore {
                            existsAfter(/databases/$(database)/documents/users/$(uid)/officers/$(officerId)) &&
                            areImmutableFieldsUnchanged(['id', 'officer_id', 'created_at']) &&
                            isValidGeneratedDoc(request.resource.data, officerId);
+          allow delete: if isOwner(uid);
+        }
+
+        // 3b. Per-officer Google Drive PDF attachment metadata
+        match /attachments/{attachmentId} {
+          allow read: if isOwner(uid);
+          allow create: if isOwner(uid) &&
+                           existsAfter(/databases/$(database)/documents/users/$(uid)/officers/$(officerId)) &&
+                           isValidAttachment(request.resource.data, officerId, attachmentId);
+          allow update: if isOwner(uid) &&
+                           existsAfter(/databases/$(database)/documents/users/$(uid)/officers/$(officerId)) &&
+                           areImmutableFieldsUnchanged(['id', 'officer_id', 'drive_file_id', 'uploaded_at']) &&
+                           isValidAttachment(request.resource.data, officerId, attachmentId);
           allow delete: if isOwner(uid);
         }
       }

@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { filterTasksBySearch } from '../utils/taskSearchUtils';
+import { normalizeTaskAttachments } from '../utils/pdfAttachmentUtils';
+import { TaskAttachmentList } from './WorkPdfSection';
 
 const CATEGORY_FILTERS = [
   { id: 'all', label: 'All' },
@@ -14,9 +16,21 @@ export default function CompletedTasksView({
   allTasks = [],
   columnMeta,
   onRestore,
+  onDownloadTaskPdf,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [downloadingPdfId, setDownloadingPdfId] = useState(null);
+
+  const handleDownloadPdf = async (att) => {
+    if (!onDownloadTaskPdf || downloadingPdfId) return;
+    setDownloadingPdfId(att.id);
+    try {
+      await onDownloadTaskPdf(att);
+    } finally {
+      setDownloadingPdfId(null);
+    }
+  };
 
   const { tasks: filteredTasks } = useMemo(
     () => filterTasksBySearch(completedTasks, allTasks, searchQuery, categoryFilter),
@@ -123,6 +137,16 @@ export default function CompletedTasksView({
                       <p className="text-xs text-ink-faint/90 mt-1 line-clamp-2 whitespace-pre-line">
                         {task.remarks}
                       </p>
+                    )}
+                    {normalizeTaskAttachments(task.attachments).length > 0 && (
+                      <div className="mt-2">
+                        <TaskAttachmentList
+                          attachments={task.attachments}
+                          onDownload={onDownloadTaskPdf ? handleDownloadPdf : undefined}
+                          downloadingId={downloadingPdfId}
+                          compact
+                        />
+                      </div>
                     )}
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-mono text-ink-faint">
                       <span className="inline-flex items-center gap-1 rounded-full bg-mist border border-line px-2 py-0.5 text-[10.5px] font-sans font-semibold text-ink-soft">

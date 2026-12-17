@@ -59,6 +59,17 @@ import {
 import { parseQuickAddInput, parseTimeToken } from './quickAddParser.js';
 import { filterTasksBySearch, getNormalizedTaskCategory } from './taskSearchUtils.js';
 import {
+  ATTACHMENT_KINDS,
+  buildTaskAttachmentRecord,
+  formatPdfFileSize,
+  hasPdfHeader,
+  MAX_WORK_PDF_BYTES,
+  normalizeTaskAttachments,
+  partitionTaskAttachments,
+  safePdfFileName,
+  validatePdfFileMeta,
+} from './pdfAttachmentUtils.js';
+import {
   buildSwReminderPayload,
   parseNotificationActionFromSearch,
 } from './swReminderBridge.js';
@@ -1909,4 +1920,129 @@ test('mid-workout helpers compute barbell plate breakdowns, compact previews, li
   );
   assert.match(bwHint, /40\+/);
 });
+
+test('pdfAttachmentUtils validates PDFs, formats sizes/names, and checks %PDF- headers', () => {
+  assert.equal(formatPdfFileSize(0), '0 B');
+  assert.equal(formatPdfFileSize(512), '512 B');
+  assert.equal(formatPdfFileSize(2048), '2.0 KB');
+  assert.equal(formatPdfFileSize(2 * 1024 * 1024), '2.00 MB');
+
+  assert.equal(safePdfFileName('Order / Memo #1'), 'Order_Memo_1.pdf');
+  assert.equal(safePdfFileName(''), 'Work_Document.pdf');
+  assert.equal(safePdfFileName('report.PDF'), 'report.PDF');
+
+  const validHeader = new TextEncoder().encode('%PDF-1.7\n1 0 obj');
+  const invalidHeader = new TextEncoder().encode('<html>not a pdf</html>');
+  assert.equal(hasPdfHeader(validHeader), true);
+  assert.equal(hasPdfHeader(invalidHeader), false);
+  assert.equal(hasPdfHeader(new Uint8Array(2)), false);
+
+  assert.doesNotThrow(() =>
+    validatePdfFileMeta({ name: 'init.pdf', size: 1024, type: 'application/pdf' })
+  );
+  assert.doesNotThrow(() =>
+    validatePdfFileMeta({ name: 'progress.PDF', size: 1024, type: '' })
+  );
+  assert.throws(() => validatePdfFileMeta(null), /No file/);
+  assert.throws(() => validatePdfFileMeta({ name: 'empty.pdf', size: 0, type: 'application/pdf' }), /empty/);
+  assert.throws(
+    () => validatePdfFileMeta({ name: 'huge.pdf', size: MAX_WORK_PDF_BYTES + 1, type: 'application/pdf' }),
+    /25 MB/
+  );
+  assert.throws(
+    () => validatePdfFileMeta({ name: 'notes.txt', size: 100, type: 'text/plain' }),
+    /not a PDF/
+  );
+});
+
+test('buildTaskAttachmentRecord, normalizeTaskAttachments, and partitionTaskAttachments handle initiating & progress PDFs', () => {
+  assert.throws(() => buildTaskAttachmentRecord({ fileName: '', driveFileId: 'abc' }), /fileName/);
+  assert.throws(() => buildTaskAttachmentRecord({ fileName: 'a.pdf', driveFileId: '' }), /driveFileId/);
+
+  const progress1 = buildTaskAttachmentRecord({
+    id: 'p1',
+    kind: ATTACHMENT_KINDS.PROGRESS,
+    label: '  Ministry   reply  ',
+    fileName: 'reply.pdf',
+    driveFileId: 'drv_p1',
+    driveFolderId: 'fld_1',
+    sizeBytes: 4096,
+    date: '2026-12-10',
+    uploadedAt: 2000,
+  });
+  const init1 = buildTaskAttachmentRecord({
+    id: 'i1',
+    kind: ATTACHMENT_KINDS.INITIATING,
+    label: 'Initiating Order',
+    fileName: 'order.pdf',
+    driveFileId: 'drv_i1',
+    driveWebViewLink: 'https://drive.google.com/file/d/drv_i1/view',
+    sizeBytes: 8192,
+    date: '2026-12-08',
+    uploadedAt: 3000,
+  });
+  const progress2 = buildTaskAttachmentRecord({
+    id: 'p2',
+    kind: 'unknown-falls-back-to-progress',
+    fileName: 'followup.pdf',
+    driveFileId: 'drv_p2',
+    driveWebViewLink: 'javascript:alert(1)',
+    sizeBytes: 1024,
+    date: '2026-12-11',
+    uploadedAt: 4000,
+  });
+
+  // Unsafe non-https webViewLink should be sanitized to standard Drive view URL
+  assert.equal(progress2.kind, ATTACHMENT_KINDS.PROGRESS);
+  assert.equal(progress2.driveWebViewLink, 'https://drive.google.com/file/d/drv_p2/view');
+
+  const normalized = normalizeTaskAttachments([
+    progress2,
+    null,
+    { id: 'bad', fileName: 'missing-drive.pdf' },
+    progress1,
+    init1,
+    init1, // duplicate id should be deduped
+  ]);
+
+  // Initiating PDFs sort first, then chronological progress PDFs
+  assert.deepEqual(
+    normalized.map((a) => a.id),
+    ['i1', 'p1', 'p2']
+  );
+
+  const { initiating, progress } = partitionTaskAttachments(normalized);
+  assert.equal(initiating.length, 1);
+  assert.equal(initiating[0].id, 'i1');
+  assert.equal(progress.length, 2);
+  assert.deepEqual(progress.map((p) => p.id), ['p1', 'p2']);
+});
+
+test('Excel backup round-trips Work task attachments cleanly', () => {
+  const original = {
+    id: 'task-1',
+    userId: 'u1',
+    content: 'Process transfer order',
+    column: 'work',
+    attachments: [
+      {
+        id: 'i1',
+        kind: 'initiating',
+        label: 'Transfer Order',
+        fileName: 'order.pdf',
+        driveFileId: 'drv_123',
+        driveWebViewLink: 'https://drive.google.com/file/d/drv_123/view',
+        sizeBytes: 12345,
+        date: '2026-12-10',
+        uploadedAt: 1700000000000,
+      },
+    ],
+  };
+
+  const row = toExcelRow(original, EXCEL_JSON_FIELDS.tasks);
+  assert.equal(typeof row.attachments, 'string');
+  const restored = fromExcelRow(row, EXCEL_JSON_FIELDS.tasks);
+  assert.deepEqual(restored.attachments, original.attachments);
+});
+
 
