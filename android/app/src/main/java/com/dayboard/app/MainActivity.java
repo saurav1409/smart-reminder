@@ -28,6 +28,7 @@ public class MainActivity extends BridgeActivity {
         setTheme(R.style.AppTheme_NoActionBar);
         registerPlugin(DayboardWidgetPlugin.class);
         super.onCreate(savedInstanceState);
+        getWindow().setBackgroundDrawableResource(R.color.launch_bg);
         DayboardNotificationScheduler.ensureChannels(this);
         applySystemBarSafeInsets();
         registerSmartBackHandler();

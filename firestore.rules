@@ -138,7 +138,8 @@ service cloud.firestore {
     // Fields:
     //   - userId: string (required, immutable, == request.auth.uid, 1..128 chars)
     //   - title: string (required, 1..300 chars)
-    //   - mediaType: string (required, enum: 'Movie' | 'Show')
+    //   - mediaType: string (required, enum: 'Movie' | 'Show' | 'Book')
+    //   - author: string | null (optional, <= 200 chars, books)
     //   - status: string (required, enum: 'To Watch' | 'Watching' | 'Watched')
     //   - platform: string | null (optional, <= 100 chars)
     //   - progress: string | null (optional, <= 100 chars)
@@ -608,11 +609,11 @@ service cloud.firestore {
           'userRating', 'knownSeasons', 'upcomingSeason', 'upcomingSeasonDate',
           'newSeasonAt', 'seasonCheckedAt', 'releaseDate',
           'nextEpisodeDate', 'nextEpisodeSeason', 'nextEpisodeNumber',
-          'seasonEpisodes'
+          'seasonEpisodes', 'author'
         ]) &&
         data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
-        data.mediaType in ['Movie', 'Show'] &&
+        data.mediaType in ['Movie', 'Show', 'Book'] &&
         data.status in ['To Watch', 'Watching', 'Watched'] &&
         wlStr(data.get('platform', null), 100) &&
         wlStr(data.get('progress', null), 100) &&
@@ -641,7 +642,8 @@ service cloud.firestore {
         wlStr(data.get('nextEpisodeDate', null), 30) &&
         wlNum(data.get('nextEpisodeSeason', null), 100) &&
         wlNum(data.get('nextEpisodeNumber', null), 1000) &&
-        wlList(data.get('seasonEpisodes', null), 100);
+        wlList(data.get('seasonEpisodes', null), 100) &&
+        wlStr(data.get('author', null), 200);
     }
 
     function isValidDailyChallenges(dc) {

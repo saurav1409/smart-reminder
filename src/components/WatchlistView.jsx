@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
+  Check,
   ChevronDown,
   Clapperboard,
+  Copy,
+  Download,
   ExternalLink,
   Film,
   Pencil,
@@ -16,6 +20,7 @@ import {
 import { addDoc, collection, deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import ModalShell from './ModalShell';
+import { fetchBookMetadata } from '../utils/bookUtils';
 import {
   extractImdbId,
   fetchOmdbById,
@@ -24,6 +29,8 @@ import {
   searchOmdbCandidates,
 } from '../utils/omdbUtils';
 import {
+  BOOK_PLATFORM_SUGGESTIONS,
+  buildGeminiWatchlistExport,
   buildTasteProfile,
   clampEpisode,
   clampProgressToSeasonEpisodes,
@@ -40,6 +47,7 @@ import {
   getSeasonMaxEpisodes,
   getShowNotices,
   getUserStars,
+  getWatchStatusLabel,
   getDistinctPlatforms,
   isArchivedWatchItem,
   needsReleaseDateLookup,
@@ -87,7 +95,7 @@ function PosterThumb({
   className = 'w-16 sm:w-[74px] min-h-[100px] self-stretch',
 }) {
   const [broken, setBroken] = useState(false);
-  const FallbackIcon = mediaType === 'Show' ? Tv : Film;
+  const FallbackIcon = mediaType === 'Book' ? BookOpen : mediaType === 'Show' ? Tv : Film;
 
   if (!posterUrl || broken) {
     return (
@@ -117,7 +125,9 @@ function PosterThumb({
 
 export default function WatchlistView({ user, watchlist = [] }) {
   const [title, setTitle] = useState('');
+  const [author, setAuthor] = useState('');
   const [mediaType, setMediaType] = useState('Movie');
+  const [activeMediaTab, setActiveMediaTab] = useState('Movie');
   const [platform, setPlatform] = useState('');
   const [notes, setNotes] = useState('');
   const [url, setUrl] = useState('');
@@ -135,6 +145,7 @@ export default function WatchlistView({ user, watchlist = [] }) {
 
   const [editingItem, setEditingItem] = useState(null);
   const [editTitle, setEditTitle] = useState('');
+  const [editAuthor, setEditAuthor] = useState('');
   const [editMediaType, setEditMediaType] = useState('Movie');
   const [editStatus, setEditStatus] = useState('To Watch');
   const [editPlatform, setEditPlatform] = useState('');
@@ -145,6 +156,7 @@ export default function WatchlistView({ user, watchlist = [] }) {
   const [editUrl, setEditUrl] = useState('');
   const [editRating, setEditRating] = useState(0);
   const [ratingPromptId, setRatingPromptId] = useState(null);
+  const [copiedForGemini, setCopiedForGemini] = useState(false);
   const [editOmdbMeta, setEditOmdbMeta] = useState(null);
   const [imdbCandidates, setImdbCandidates] = useState([]);
   const [isSearchingCandidates, setIsSearchingCandidates] = useState(false);
@@ -181,7 +193,14 @@ export default function WatchlistView({ user, watchlist = [] }) {
   }, [activeItems, archivedItems]);
 
   const unsyncedItems = useMemo(
-    () => watchlist.filter((item) => !item.imdbId && !hasValidImdbRating(item.imdbRating) && !item.plot),
+    () =>
+      watchlist.filter(
+        (item) =>
+          normalizeMediaType(item) !== 'Book' &&
+          !item.imdbId &&
+          !hasValidImdbRating(item.imdbRating) &&
+          !item.plot
+      ),
     [watchlist]
   );
 
@@ -189,7 +208,7 @@ export default function WatchlistView({ user, watchlist = [] }) {
 
   const platformAutocompleteOptions = useMemo(() => {
     const merged = new Map();
-    [...PLATFORM_SUGGESTIONS, ...availablePlatforms].forEach((p) => {
+    [...PLATFORM_SUGGESTIONS, ...BOOK_PLATFORM_SUGGESTIONS, ...availablePlatforms].forEach((p) => {
       const clean = String(p || '').trim();
       if (!clean) return;
       const key = clean.toLowerCase();
@@ -230,6 +249,10 @@ export default function WatchlistView({ user, watchlist = [] }) {
   );
   const shows = useMemo(
     () => filteredItems.filter((item) => normalizeMediaType(item) === 'Show'),
+    [filteredItems]
+  );
+  const books = useMemo(
+    () => filteredItems.filter((item) => normalizeMediaType(item) === 'Book'),
     [filteredItems]
   );
 
@@ -277,10 +300,10 @@ export default function WatchlistView({ user, watchlist = [] }) {
     const cleanTitle = title.trim();
     if (!cleanTitle || !user || isAdding) return;
 
-    const selectedTypeForCheck = mediaType === 'Show' ? 'Show' : 'Movie';
+    const selectedTypeForCheck = normalizeMediaType({ mediaType });
     const typedMatch = findExistingWatchItem(watchlist, {
       title: cleanTitle,
-      imdbId: extractImdbId(url) || extractImdbId(cleanTitle),
+      imdbId: selectedTypeForCheck === 'Book' ? '' : extractImdbId(url) || extractImdbId(cleanTitle),
       mediaType: selectedTypeForCheck,
     });
     if (typedMatch) {
@@ -290,27 +313,37 @@ export default function WatchlistView({ user, watchlist = [] }) {
 
     setIsAdding(true);
     try {
-      const selectedType = mediaType === 'Show' ? 'Show' : 'Movie';
+      const selectedType = selectedTypeForCheck;
       let omdb = null;
-      try {
-        omdb = await fetchOmdbMetadata({
-          title: cleanTitle,
-          mediaType: selectedType,
-          url: url.trim(),
-        });
-      } catch {
-        // Offline or OMDb unreachable — save user's entry cleanly without blocking
+      let bookMeta = null;
+      if (selectedType === 'Book') {
+        bookMeta = await fetchBookMetadata(cleanTitle, author.trim());
+      } else {
+        try {
+          omdb = await fetchOmdbMetadata({
+            title: cleanTitle,
+            mediaType: selectedType,
+            url: url.trim(),
+          });
+        } catch {
+          // Offline or OMDb unreachable — save user's entry cleanly without blocking
+        }
       }
 
-      const isBareImdbId = Boolean(extractImdbId(cleanTitle)) && cleanTitle.length <= 14;
+      const isBareImdbId =
+        selectedType !== 'Book' && Boolean(extractImdbId(cleanTitle)) && cleanTitle.length <= 14;
       const finalTitle =
-        isBareImdbId && omdb?.matchedTitle
-          ? omdb.matchedTitle
-          : omdb?.matchedTitle || cleanTitle;
+        selectedType === 'Book'
+          ? bookMeta?.title || cleanTitle
+          : isBareImdbId && omdb?.matchedTitle
+            ? omdb.matchedTitle
+            : omdb?.matchedTitle || cleanTitle;
       const finalType =
-        isBareImdbId || extractImdbId(url)
-          ? omdb?.mediaType || selectedType
-          : selectedType;
+        selectedType === 'Book'
+          ? 'Book'
+          : isBareImdbId || extractImdbId(url)
+            ? omdb?.mediaType || selectedType
+            : selectedType;
 
       // Same check again with the IMDb match (catches different spellings of a saved title)
       const matchedExisting = findExistingWatchItem(watchlist, {
@@ -335,20 +368,21 @@ export default function WatchlistView({ user, watchlist = [] }) {
       await addDoc(collection(db, 'watchlist'), {
         title: finalTitle,
         mediaType: finalType,
+        ...(finalType === 'Book' ? { author: author.trim() || bookMeta?.author || '' } : {}),
         status: 'To Watch',
         platform: platform.trim(),
         progress: '',
         notes: notes.trim(),
-        url: url.trim(),
+        url: url.trim() || bookMeta?.url || '',
         rating: 0,
         userRating: 0,
         imdbId: omdb?.imdbId || '',
         imdbRating: omdb?.imdbRating ?? null,
-        releaseYear: omdb?.releaseYear || '',
+        releaseYear: omdb?.releaseYear || bookMeta?.releaseYear || '',
         releaseDate: omdb?.releaseDate || '',
-        genre: omdb?.genre || '',
-        plot: omdb?.plot || '',
-        posterUrl: omdb?.posterUrl || '',
+        genre: omdb?.genre || bookMeta?.genre || '',
+        plot: omdb?.plot || bookMeta?.plot || '',
+        posterUrl: omdb?.posterUrl || bookMeta?.posterUrl || '',
         ...(Array.isArray(seasonEpisodes) ? { seasonEpisodes } : {}),
         userId: user.uid,
         createdAt: Date.now(),
@@ -356,6 +390,8 @@ export default function WatchlistView({ user, watchlist = [] }) {
       });
 
       setTitle('');
+      setAuthor('');
+      setPlatform('');
       setNotes('');
       setUrl('');
     } finally {
@@ -619,9 +655,35 @@ export default function WatchlistView({ user, watchlist = [] }) {
     setTonightPickId(picked ? picked.id : null);
   };
 
+  const handleDownloadForGemini = () => {
+    const markdown = buildGeminiWatchlistExport(watchlist);
+    const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+    const urlObj = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const dateSlug = new Date().toISOString().slice(0, 10);
+    a.href = urlObj;
+    a.download = `dayboard-taste-export-${dateSlug}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(urlObj);
+  };
+
+  const handleCopyForGemini = async () => {
+    const markdown = buildGeminiWatchlistExport(watchlist);
+    try {
+      await navigator.clipboard.writeText(markdown);
+      setCopiedForGemini(true);
+      window.setTimeout(() => setCopiedForGemini(false), 2000);
+    } catch {
+      handleDownloadForGemini();
+    }
+  };
+
   const openEditModal = (item) => {
     setEditingItem(item);
     setEditTitle(item.title || '');
+    setEditAuthor(item.author || '');
     setEditMediaType(normalizeMediaType(item));
     setEditStatus(normalizeWatchStatus(item));
     setEditPlatform(item.platform || '');
@@ -709,7 +771,20 @@ export default function WatchlistView({ user, watchlist = [] }) {
 
     let metaToSave = editOmdbMeta;
     const titleChanged = editTitle.trim().toLowerCase() !== String(editingItem.title || '').trim().toLowerCase();
-    if (!metaToSave?.imdbId && titleChanged) {
+    if (editMediaType === 'Book' && titleChanged && !metaToSave?.posterUrl) {
+      const bookMeta = await fetchBookMetadata(editTitle.trim(), editAuthor.trim());
+      if (bookMeta) {
+        metaToSave = {
+          imdbId: '',
+          imdbRating: null,
+          releaseYear: bookMeta.releaseYear || '',
+          releaseDate: '',
+          genre: bookMeta.genre || '',
+          plot: bookMeta.plot || '',
+          posterUrl: bookMeta.posterUrl || '',
+        };
+      }
+    } else if (editMediaType !== 'Book' && !metaToSave?.imdbId && titleChanged) {
       try {
         const fetched = await fetchOmdbMetadata({
           title: editTitle.trim(),
@@ -756,7 +831,8 @@ export default function WatchlistView({ user, watchlist = [] }) {
 
     await updateDoc(doc(db, 'watchlist', editingItem.id), {
       title: editTitle.trim(),
-      mediaType: editMediaType === 'Show' ? 'Show' : 'Movie',
+      mediaType: normalizeMediaType({ mediaType: editMediaType }),
+      author: editMediaType === 'Book' ? editAuthor.trim() : '',
       status: WATCH_STATUSES.includes(editStatus) ? editStatus : 'To Watch',
       platform: editPlatform.trim(),
       progress: savedProgress,
@@ -795,6 +871,7 @@ export default function WatchlistView({ user, watchlist = [] }) {
     const isSyncingItem = Boolean(syncingItemIds[item.id]);
     const isArchived = isArchivedWatchItem(item);
     const isShowItem = normalizeMediaType(item) === 'Show';
+    const isBookItem = normalizeMediaType(item) === 'Book';
     const currentEp = isShowItem ? getEpisodeProgress(item) : null;
     const currentSeasonMax =
       isShowItem && currentEp ? getSeasonMaxEpisodes(item, currentEp.season) : null;
@@ -886,9 +963,14 @@ export default function WatchlistView({ user, watchlist = [] }) {
                 </div>
               </div>
 
-              {/* Single-line Year + IMDb rating + Genre */}
-              {(item.releaseYear || showImdbRating || item.genre) && (
-                <div className="flex items-center gap-1.5 mt-1.5 min-w-0">
+              {/* Single-line Author + Year + IMDb rating + Genre */}
+              {(item.author || item.releaseYear || showImdbRating || item.genre) && (
+                <div className="flex items-center gap-1.5 mt-1.5 min-w-0 flex-wrap">
+                  {item.author && (
+                    <span className="text-[11px] font-semibold text-ink-soft truncate max-w-[160px]">
+                      by {item.author}
+                    </span>
+                  )}
                   {item.releaseYear && (
                     <span className="font-mono text-[11px] text-ink-faint flex-none">
                       ({item.releaseYear})
@@ -1033,10 +1115,18 @@ export default function WatchlistView({ user, watchlist = [] }) {
                     }}
                     aria-label={
                       isWatching
-                        ? `Move ${item.title} back to To Watch`
-                        : `Mark ${item.title} currently watching`
+                        ? `Move ${item.title} back to ${isBookItem ? 'To Read' : 'To Watch'}`
+                        : `Mark ${item.title} currently ${isBookItem ? 'reading' : 'watching'}`
                     }
-                    title={isWatching ? 'Pause watching' : 'Mark currently watching'}
+                    title={
+                      isWatching
+                        ? isBookItem
+                          ? 'Pause reading'
+                          : 'Pause watching'
+                        : isBookItem
+                          ? 'Mark currently reading'
+                          : 'Mark currently watching'
+                    }
                     className={`p-1.5 rounded-lg text-xs transition active:scale-90 cursor-pointer ${
                       isWatching
                         ? 'bg-violet text-white'
@@ -1168,6 +1258,14 @@ export default function WatchlistView({ user, watchlist = [] }) {
     [activeItems]
   );
 
+  const watchedBooksCount = useMemo(
+    () =>
+      activeItems.filter(
+        (i) => normalizeMediaType(i) === 'Book' && normalizeWatchStatus(i) === 'Watched'
+      ).length,
+    [activeItems]
+  );
+
   return (
     <div className="w-full max-w-[840px] mx-auto">
       <div className="board-glass task-column-slide bg-paper border border-line rounded-3xl sm:rounded-[28px] p-4 sm:p-9 shadow-sm">
@@ -1203,6 +1301,33 @@ export default function WatchlistView({ user, watchlist = [] }) {
                   {isSyncingAll ? 'Syncing IMDb...' : `Sync IMDb (${unsyncedItems.length})`}
                 </span>
               </button>
+            )}
+
+            {stats.watched > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleDownloadForGemini}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-paper border border-line px-3 py-2 text-xs font-semibold text-ink-soft hover:border-violet/40 hover:text-ink transition active:scale-95 cursor-pointer"
+                  title="Download completed Books, Movies & Shows with ratings as .md for Gemini"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export for Gemini</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyForGemini}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-paper border border-line px-3 py-2 text-xs font-semibold text-ink-soft hover:border-violet/40 hover:text-ink transition active:scale-95 cursor-pointer"
+                  title="Copy completed Books, Movies & Shows with ratings to paste into Gemini"
+                >
+                  {copiedForGemini ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedForGemini ? 'Copied!' : 'Copy'}</span>
+                </button>
+              </>
             )}
 
             {stats.toWatch + stats.watching > 0 && (
@@ -1371,26 +1496,47 @@ export default function WatchlistView({ user, watchlist = [] }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-row gap-3">
             <input
               type="text"
-              placeholder="Movie/show title or IMDb ID (e.g. tt3896198)..."
+              placeholder={
+                mediaType === 'Book'
+                  ? 'Book title (e.g. Atomic Habits)...'
+                  : 'Movie/show title or IMDb ID (e.g. tt3896198)...'
+              }
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               maxLength={300}
               className="min-w-0 lg:flex-[1.6] bg-paper border border-line rounded-xl px-4 py-3 text-base sm:text-sm text-ink focus:outline-none focus:border-violet transition"
               required
             />
+            {mediaType === 'Book' && (
+              <input
+                type="text"
+                placeholder="Author (Optional)"
+                value={author}
+                onChange={(e) => setAuthor(e.target.value)}
+                maxLength={200}
+                className="min-w-0 lg:flex-1 bg-paper border border-line rounded-xl px-3.5 py-3 text-base sm:text-sm text-ink focus:outline-none focus:border-violet transition"
+              />
+            )}
             <select
               value={mediaType}
-              onChange={(e) => setMediaType(e.target.value)}
+              onChange={(e) => {
+                const nextType = e.target.value;
+                setMediaType(nextType);
+                setActiveMediaTab(nextType);
+              }}
               aria-label="Media type"
               className="min-w-0 bg-paper border border-line rounded-xl px-3.5 py-3 text-base sm:text-sm text-ink font-semibold focus:outline-none focus:border-violet transition"
             >
               <option value="Movie">🎬 Movie</option>
               <option value="Show">📺 TV Show</option>
+              <option value="Book">📚 Book</option>
             </select>
             <input
               type="text"
               list="watchlist-platforms"
-              placeholder="Platform (e.g. Netflix)"
+              placeholder={
+                mediaType === 'Book' ? 'Format (e.g. Kindle, Paperback)' : 'Platform (e.g. Netflix)'
+              }
               value={platform}
               onChange={(e) => setPlatform(e.target.value)}
               maxLength={100}
@@ -1569,58 +1715,108 @@ export default function WatchlistView({ user, watchlist = [] }) {
           </div>
         )}
 
-        {/* Movies & Shows Columns */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {/* Movies Column */}
-          <div className="bg-mist/30 border border-line rounded-2xl p-5">
-            <div className="flex items-center justify-between gap-2 mb-3.5">
-              <div className="flex items-center gap-2">
-                <Film className="w-4 h-4 text-violet" strokeWidth={2.2} />
-                <h3 className="font-bold text-sm text-ink m-0">Movies</h3>
-                <span className="rounded-full bg-mist border border-line px-2 py-0.5 font-mono text-[11px] font-bold text-ink-soft">
-                  {movies.length}
+        {/* Gliding Pill Switcher: Movies / Shows / Books */}
+        <div
+          role="tablist"
+          aria-label="Watchlist category"
+          className="relative grid grid-cols-3 rounded-2xl bg-mist border border-line p-1 mb-5 select-none"
+        >
+          <div
+            aria-hidden="true"
+            className="absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded-xl bg-violet shadow-sm transition-transform duration-300 ease-out"
+            style={{
+              transform: `translateX(${
+                activeMediaTab === 'Show' ? 100 : activeMediaTab === 'Book' ? 200 : 0
+              }%)`,
+            }}
+          />
+          {[
+            { id: 'Movie', label: 'Movies', count: movies.length, Icon: Film },
+            { id: 'Show', label: 'Shows', count: shows.length, Icon: Tv },
+            { id: 'Book', label: 'Books', count: books.length, Icon: BookOpen },
+          ].map(({ id, label, count, Icon }) => {
+            const active = activeMediaTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  setActiveMediaTab(id);
+                  setMediaType(id);
+                }}
+                className={`relative z-10 flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs sm:text-sm font-bold transition-colors duration-200 cursor-pointer ${
+                  active ? 'text-white' : 'text-ink-soft hover:text-ink'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={2.2} />
+                <span>{label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none ${
+                    active ? 'bg-white/20 text-white' : 'bg-paper border border-line text-ink-soft'
+                  }`}
+                >
+                  {count}
                 </span>
-              </div>
-            </div>
-
-            {movies.length === 0 ? (
-              <p className="text-xs text-ink-faint py-8 text-center">
-                {isFiltered
-                    ? 'No movies match this filter.'
-                    : watchedMoviesCount > 0 || archivedItems.some((i) => normalizeMediaType(i) === 'Movie')
-                      ? 'All caught up! Watched movies are under the Watched tab.'
-                      : 'No movies saved yet.'}
-              </p>
-            ) : (
-              movies.map(renderItemCard)
-            )}
-          </div>
-
-          {/* TV Shows Column */}
-          <div className="bg-mist/30 border border-line rounded-2xl p-5">
-            <div className="flex items-center justify-between gap-2 mb-3.5">
-              <div className="flex items-center gap-2">
-                <Tv className="w-4 h-4 text-teal" strokeWidth={2.2} />
-                <h3 className="font-bold text-sm text-ink m-0">TV Shows</h3>
-                <span className="rounded-full bg-mist border border-line px-2 py-0.5 font-mono text-[11px] font-bold text-ink-soft">
-                  {shows.length}
-                </span>
-              </div>
-            </div>
-
-            {shows.length === 0 ? (
-              <p className="text-xs text-ink-faint py-8 text-center">
-                {isFiltered
-                    ? 'No TV shows match this filter.'
-                    : watchedShowsCount > 0 || archivedItems.some((i) => normalizeMediaType(i) === 'Show')
-                      ? 'All caught up! Watched shows are under the Watched tab.'
-                      : 'No TV shows saved yet.'}
-              </p>
-            ) : (
-              shows.map(renderItemCard)
-            )}
-          </div>
+              </button>
+            );
+          })}
         </div>
+
+        {/* Active Category Panel */}
+        {(() => {
+          const activeList =
+            activeMediaTab === 'Show' ? shows : activeMediaTab === 'Book' ? books : movies;
+          const activeLabel =
+            activeMediaTab === 'Show'
+              ? 'TV Shows'
+              : activeMediaTab === 'Book'
+                ? 'Books to Read'
+                : 'Movies';
+          const ActiveIcon =
+            activeMediaTab === 'Show' ? Tv : activeMediaTab === 'Book' ? BookOpen : Film;
+          const watchedCountForTab =
+            activeMediaTab === 'Show'
+              ? watchedShowsCount
+              : activeMediaTab === 'Book'
+                ? watchedBooksCount
+                : watchedMoviesCount;
+          const emptyMsg = isFiltered
+            ? `No ${activeLabel.toLowerCase()} match this filter.`
+            : watchedCountForTab > 0 || archivedItems.some((i) => normalizeMediaType(i) === activeMediaTab)
+              ? `All caught up! Completed ${activeLabel.toLowerCase()} are under the Watched tab.`
+              : `No ${activeLabel.toLowerCase()} saved yet.`;
+
+          return (
+            <div className="bg-mist/30 border border-line rounded-2xl p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2 mb-3.5">
+                <div className="flex items-center gap-2">
+                  <ActiveIcon
+                    className={`w-4 h-4 ${
+                      activeMediaTab === 'Show'
+                        ? 'text-teal'
+                        : activeMediaTab === 'Book'
+                          ? 'text-amber-dark'
+                          : 'text-violet'
+                    }`}
+                    strokeWidth={2.2}
+                  />
+                  <h3 className="font-bold text-sm text-ink m-0">{activeLabel}</h3>
+                  <span className="rounded-full bg-mist border border-line px-2 py-0.5 font-mono text-[11px] font-bold text-ink-soft">
+                    {activeList.length}
+                  </span>
+                </div>
+              </div>
+
+              {activeList.length === 0 ? (
+                <p className="text-xs text-ink-faint py-8 text-center">{emptyMsg}</p>
+              ) : (
+                activeList.map(renderItemCard)
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Rate-after-watching prompt */}
@@ -1675,7 +1871,7 @@ export default function WatchlistView({ user, watchlist = [] }) {
         {editingItem && (
           <>
             <h3 className="font-display font-bold text-lg mb-1 text-ink">
-              Edit {editMediaType === 'Show' ? 'TV Show' : 'Movie'}
+              Edit {editMediaType === 'Show' ? 'TV Show' : editMediaType === 'Book' ? 'Book' : 'Movie'}
             </h3>
 
             {/* Current IMDb Metadata Preview */}
@@ -1786,7 +1982,7 @@ export default function WatchlistView({ user, watchlist = [] }) {
                   >
                     {MEDIA_TYPES.map((t) => (
                       <option key={t} value={t}>
-                        {t === 'Show' ? 'TV Show' : 'Movie'}
+                        {t === 'Show' ? 'TV Show' : t}
                       </option>
                     ))}
                   </select>
@@ -1803,12 +1999,28 @@ export default function WatchlistView({ user, watchlist = [] }) {
                   >
                     {WATCH_STATUSES.map((s) => (
                       <option key={s} value={s}>
-                        {s}
+                        {getWatchStatusLabel(s, editMediaType)}
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
+
+              {editMediaType === 'Book' && (
+                <div>
+                  <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-ink-faint mb-1">
+                    Author
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. James Clear"
+                    value={editAuthor}
+                    onChange={(e) => setEditAuthor(e.target.value)}
+                    maxLength={200}
+                    className="w-full bg-mist border border-line rounded-xl px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-violet"
+                  />
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>

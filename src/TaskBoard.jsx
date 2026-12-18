@@ -88,12 +88,28 @@ import { useWatchlistAlerts } from './hooks/useWatchlistAlerts';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
 import { useAndroidWidgetSync } from './hooks/useAndroidWidgetSync';
 import {
+  cancelNativeNotification,
   exitAndroidApp,
   isAndroidWidgetAvailable,
+  scheduleNativeNotification,
   subscribeToAndroidBackButton,
   syncAndroidSystemBars,
   triggerHaptic,
 } from './utils/androidWidgetBridge';
+import {
+  buildBriefingNotificationBody,
+  computeMorningBriefing,
+  getNextDailyTriggerMs,
+  loadBriefingSettings,
+  saveBriefingSettings,
+} from './utils/briefingUtils';
+import {
+  connectKoshFinance,
+  connectKoshWithEmail,
+  disconnectKoshFinance,
+  fetchYesterdayExpenditure,
+  subscribeKoshAuth,
+} from './utils/financeBriefingUtils';
 import {
   buildProgressNote,
   buildSnoozeDateTime,
@@ -154,6 +170,7 @@ const RewardsDashboard = lazy(() => import('./components/RewardsDashboard'));
 const LinksView = lazy(() => import('./components/LinksView'));
 const WatchlistView = lazy(() => import('./components/WatchlistView'));
 const AparReportModal = lazy(() => import('./components/AparReportModal'));
+const MorningBriefingModal = lazy(() => import('./components/MorningBriefingModal'));
 
 const COLUMN_META = {
   today: { title: 'Today', icon: '☀️', Icon: Sun, themeColor: '#6C5CE7', pageBg: 'bg-[#F7F6FF]' },
@@ -284,6 +301,12 @@ export default function TaskBoard({ user }) {
   const [analysisWorkoutTask, setAnalysisWorkoutTask] = useState(null);
   const [reminderModalTask, setReminderModalTask] = useState(null);
   const [isAparModalOpen, setIsAparModalOpen] = useState(false);
+  const [isBriefingOpen, setIsBriefingOpen] = useState(false);
+  const [briefingSettings, setBriefingSettings] = useState(() => loadBriefingSettings());
+  const [koshUser, setKoshUser] = useState(null);
+  const [koshSummary, setKoshSummary] = useState(null);
+  const [koshLoading, setKoshLoading] = useState(false);
+  const [koshError, setKoshError] = useState('');
   const [showMobileCalendar, setShowMobileCalendar] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [guestBannerDismissed, setGuestBannerDismissed] = useState(false);
@@ -1800,6 +1823,11 @@ export default function TaskBoard({ user }) {
     onWidgetLaunchAction: (launchAction) => {
       const action = launchAction?.action;
       const tab = launchAction?.tab;
+      if (action === 'briefing') {
+        setCurrentView('board');
+        setIsBriefingOpen(true);
+        return;
+      }
       if (action === 'medicines') {
         setCurrentView('medicines');
         return;
@@ -1815,6 +1843,114 @@ export default function TaskBoard({ user }) {
     },
   });
 
+  // Subscribe to optional Kosh Finance auth and load yesterday's expenditure
+  const yesterdayKey = useMemo(() => shiftLocalDate(currentDate, -1), [currentDate]);
+
+  const refreshKoshSummary = async () => {
+    setKoshLoading(true);
+    setKoshError('');
+    try {
+      const res = await fetchYesterdayExpenditure(yesterdayKey);
+      setKoshSummary(res);
+    } catch (err) {
+      setKoshError(err?.message || 'Could not load Kosh expenses');
+    } finally {
+      setKoshLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    return subscribeKoshAuth((u) => {
+      setKoshUser(u);
+      if (!u) {
+        setKoshSummary(null);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!koshUser) return;
+    refreshKoshSummary();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [koshUser?.uid, yesterdayKey]);
+
+  const morningBriefing = useMemo(
+    () =>
+      computeMorningBriefing({
+        tasks,
+        exercises: exercisesList,
+        medicines,
+        medicineLogs,
+        watchlist,
+        rewards: rewardsData,
+        todayKey: currentDate,
+        yesterdayKey,
+        financeSummary: koshSummary,
+      }),
+    [tasks, exercisesList, medicines, medicineLogs, watchlist, rewardsData, currentDate, yesterdayKey, koshSummary]
+  );
+
+  // Auto-open Daily Briefing once per day on first morning open
+  useEffect(() => {
+    if (!user || !briefingSettings.morningEnabled) return;
+    if (briefingSettings.lastShownDate === currentDate) return;
+    if (new Date().getHours() < 4) return;
+    const next = { ...briefingSettings, lastShownDate: currentDate };
+    setBriefingSettings(next);
+    saveBriefingSettings(next);
+    setIsBriefingOpen(true);
+  }, [user, currentDate, briefingSettings]);
+
+  const handleUpdateBriefingSettings = (next) => {
+    setBriefingSettings(next);
+    saveBriefingSettings(next);
+  };
+
+  // Sync Android AlarmManager schedules for Morning Briefing and Workout Start Reminder
+  useEffect(() => {
+    if (!isAndroidWidgetAvailable()) return;
+    if (briefingSettings.morningEnabled) {
+      const triggerAtMs = getNextDailyTriggerMs(briefingSettings.morningTime);
+      if (triggerAtMs) {
+        scheduleNativeNotification({
+          id: 'dayboard_morning_briefing',
+          title: '☀ Good Morning — Dayboard Briefing',
+          body: buildBriefingNotificationBody(morningBriefing),
+          triggerAtMs,
+          channelId: 'dayboard_reminders',
+          action: 'briefing',
+          tab: 'today',
+          vibrationMs: 250,
+          soundEnabled: true,
+        });
+      }
+    } else {
+      cancelNativeNotification('dayboard_morning_briefing');
+    }
+
+    if (briefingSettings.workoutEnabled) {
+      const workoutTriggerMs = getNextDailyTriggerMs(briefingSettings.workoutTime);
+      if (workoutTriggerMs) {
+        scheduleNativeNotification({
+          id: 'dayboard_workout_start',
+          title: '💪 Time to Start Workout',
+          body:
+            morningBriefing.workoutCount > 0
+              ? `${morningBriefing.workoutCount} workout item${morningBriefing.workoutCount === 1 ? '' : 's'} scheduled today — tap to begin!`
+              : 'Tap to open your Workout board in Dayboard.',
+          triggerAtMs: workoutTriggerMs,
+          channelId: 'dayboard_rest_timer',
+          action: 'workout',
+          tab: 'workout',
+          vibrationMs: 400,
+          soundEnabled: true,
+        });
+      }
+    } else {
+      cancelNativeNotification('dayboard_workout_start');
+    }
+  }, [briefingSettings, morningBriefing]);
+
   // Smart Android back-button handler: closes top-most modal/drawer/search first,
   // navigates back to the Today board, and requires a double-press to exit.
   const backStateRef = useRef({});
@@ -1822,6 +1958,7 @@ export default function TaskBoard({ user }) {
   backStateRef.current = {
     reminderModalTask,
     isAparModalOpen,
+    isBriefingOpen,
     historyModalExerciseName,
     analysisWorkoutTask,
     historyModalHabitTaskId,
@@ -1847,6 +1984,10 @@ export default function TaskBoard({ user }) {
       }
       if (s.isAparModalOpen) {
         setIsAparModalOpen(false);
+        return;
+      }
+      if (s.isBriefingOpen) {
+        setIsBriefingOpen(false);
         return;
       }
       if (s.historyModalExerciseName) {
@@ -2059,6 +2200,7 @@ export default function TaskBoard({ user }) {
     historyModalHabitTaskId,
     reminderModalTask,
     isAparModalOpen,
+    isBriefingOpen,
     historyModalExerciseName,
     analysisWorkoutTask,
     showShortcutsModal,
@@ -2551,6 +2693,15 @@ export default function TaskBoard({ user }) {
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setIsBriefingOpen(true)}
+                      className="board-glass inline-flex items-center gap-1.5 rounded-full border border-line/80 px-2.5 py-1 font-mono text-[11px] font-semibold text-ink shadow-2xs hover:border-violet/40 transition cursor-pointer"
+                      title="Open Daily Morning Briefing & notification times"
+                    >
+                      <Sun className="w-3.5 h-3.5 text-amber" strokeWidth={2.2} />
+                      <span>Briefing</span>
+                    </button>
                     {rewardsData && (
                       <button
                         type="button"
@@ -3293,6 +3444,51 @@ export default function TaskBoard({ user }) {
               onDownloadTaskPdf={handleDownloadTaskPdf}
               onDeleteTaskPdf={handleDeleteTaskPdf}
               onSaveDriveClientId={handleSaveDriveClientId}
+            />
+          </Suspense>
+        )}
+        {isBriefingOpen && (
+          <Suspense fallback={null}>
+            <MorningBriefingModal
+              isOpen={isBriefingOpen}
+              onClose={() => setIsBriefingOpen(false)}
+              briefing={morningBriefing}
+              settings={briefingSettings}
+              onUpdateSettings={handleUpdateBriefingSettings}
+              onNavigate={(view, tab) => {
+                setIsBriefingOpen(false);
+                if (tab) setActiveTab(tab);
+                setCurrentView(view || 'board');
+              }}
+              koshUser={koshUser}
+              koshLoading={koshLoading}
+              koshError={koshError}
+              onConnectKosh={async () => {
+                setKoshLoading(true);
+                setKoshError('');
+                try {
+                  await connectKoshFinance();
+                } catch (err) {
+                  setKoshError(err?.message || 'Could not connect Kosh account');
+                } finally {
+                  setKoshLoading(false);
+                }
+              }}
+              onConnectKoshEmail={async (email, password) => {
+                setKoshLoading(true);
+                setKoshError('');
+                try {
+                  await connectKoshWithEmail(email, password);
+                  return true;
+                } catch (err) {
+                  setKoshError(err?.message || 'Invalid Kosh email or password');
+                  return false;
+                } finally {
+                  setKoshLoading(false);
+                }
+              }}
+              onDisconnectKosh={() => disconnectKoshFinance()}
+              onRefreshKosh={refreshKoshSummary}
             />
           </Suspense>
         )}

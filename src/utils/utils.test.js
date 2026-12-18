@@ -122,8 +122,11 @@ import {
   getReleaseInfo,
   needsReleaseDateLookup,
   getShowNotices,
+  buildGeminiWatchlistExport,
   clampProgressToSeasonEpisodes,
   getSeasonMaxEpisodes,
+  getWatchStatusLabel,
+  normalizeMediaType,
   normalizeSeasonEpisodes,
 } from './watchlistUtils.js';
 import {
@@ -2043,6 +2046,28 @@ test('Excel backup round-trips Work task attachments cleanly', () => {
   assert.equal(typeof row.attachments, 'string');
   const restored = fromExcelRow(row, EXCEL_JSON_FIELDS.tasks);
   assert.deepEqual(restored.attachments, original.attachments);
+});
+
+test('Book watchlist helpers and Gemini taste export format completed items with ratings', () => {
+  assert.equal(normalizeMediaType({ mediaType: 'Book' }), 'Book');
+  assert.equal(getWatchStatusLabel('To Watch', 'Book'), 'To Read');
+  assert.equal(getWatchStatusLabel('Watching', 'Book'), 'Reading');
+  assert.equal(getWatchStatusLabel('Watched', 'Book'), 'Read');
+
+  const md = buildGeminiWatchlistExport([
+    { title: 'Atomic Habits', author: 'James Clear', mediaType: 'Book', status: 'Watched', rating: 5, genre: 'Self-Help' },
+    { title: 'Dune', author: 'Frank Herbert', mediaType: 'Book', status: 'To Watch' },
+    { title: 'Inception', mediaType: 'Movie', status: 'Watched', rating: 5, releaseYear: '2010' },
+    { title: 'Severance', mediaType: 'Show', status: 'Watched', rating: 4 },
+  ]);
+
+  assert.match(md, /## Completed Books \(1\)/);
+  assert.match(md, /Atomic Habits by James Clear — My Rating: 5\/5★ \(10\/10\)/);
+  assert.match(md, /## Completed Movies \(1\)/);
+  assert.match(md, /Inception \(2010\) — My Rating: 5\/5★ \(10\/10\)/);
+  assert.match(md, /## Completed TV Shows \(1\)/);
+  assert.match(md, /## Already on My Bookshelf/);
+  assert.match(md, /- Dune by Frank Herbert/);
 });
 
 

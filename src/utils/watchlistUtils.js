@@ -1,6 +1,26 @@
-export const MEDIA_TYPES = ['Movie', 'Show'];
+export const MEDIA_TYPES = ['Movie', 'Show', 'Book'];
 
 export const WATCH_STATUSES = ['To Watch', 'Watching', 'Watched'];
+
+export const getWatchStatusLabel = (status, mediaType = 'Movie') => {
+  const normStatus = WATCH_STATUSES.includes(status) ? status : 'To Watch';
+  if (mediaType === 'Book') {
+    if (normStatus === 'To Watch') return 'To Read';
+    if (normStatus === 'Watching') return 'Reading';
+    return 'Read';
+  }
+  return normStatus;
+};
+
+export const BOOK_PLATFORM_SUGGESTIONS = [
+  'Kindle',
+  'Paperback',
+  'Hardcover',
+  'Audible',
+  'PDF',
+  'Apple Books',
+  'Library',
+];
 
 export const PLATFORM_SUGGESTIONS = [
   'Netflix',
@@ -43,6 +63,7 @@ export const normalizeWatchStatus = (item) => {
 };
 
 export const normalizeMediaType = (item) => {
+  if (item?.mediaType === 'Book') return 'Book';
   if (item?.mediaType === 'Show') return 'Show';
   return 'Movie';
 };
@@ -94,7 +115,7 @@ export const filterWatchlistItems = (
 
     if (!needle) return true;
 
-    const haystack = [item.title, item.platform, item.progress, item.notes, item.genre, item.releaseYear]
+    const haystack = [item.title, item.author, item.platform, item.progress, item.notes, item.genre, item.releaseYear]
       .map((v) => String(v || '').toLowerCase())
       .join(' ');
     return haystack.includes(needle);
@@ -582,4 +603,74 @@ export const getShowNotices = (items = [], today = toLocalDateKey()) => {
     }
   });
   return notices;
+};
+
+export const buildGeminiWatchlistExport = (items = []) => {
+  const completed = items.filter(
+    (item) => normalizeWatchStatus(item) === 'Watched' || isArchivedWatchItem(item)
+  );
+  const sortByRatingThenTitle = (list) =>
+    [...list].sort((a, b) => {
+      const rDiff = getUserStars(b) - getUserStars(a);
+      if (rDiff !== 0) return rDiff;
+      return String(a?.title || '').localeCompare(String(b?.title || ''));
+    });
+
+  const formatEntry = (item) => {
+    const stars = getUserStars(item);
+    const rating10 = getUserRating10(item);
+    const parts = [item.title || 'Untitled'];
+    if (item.author) parts.push(`by ${item.author}`);
+    if (item.releaseYear) parts.push(`(${item.releaseYear})`);
+    if (stars > 0) parts.push(`— My Rating: ${stars}/5★ (${rating10}/10)`);
+    else parts.push('— Unrated');
+    if (item.genre) parts.push(`[${item.genre}]`);
+    if (item.notes) parts.push(`| Note: ${item.notes}`);
+    return `- ${parts.join(' ')}`;
+  };
+
+  const completedBooks = sortByRatingThenTitle(
+    completed.filter((i) => normalizeMediaType(i) === 'Book')
+  );
+  const completedMovies = sortByRatingThenTitle(
+    completed.filter((i) => normalizeMediaType(i) === 'Movie')
+  );
+  const completedShows = sortByRatingThenTitle(
+    completed.filter((i) => normalizeMediaType(i) === 'Show')
+  );
+
+  const pendingBooks = items
+    .filter(
+      (i) =>
+        normalizeMediaType(i) === 'Book' &&
+        normalizeWatchStatus(i) !== 'Watched' &&
+        !isArchivedWatchItem(i)
+    )
+    .map((i) => `- ${i.title}${i.author ? ` by ${i.author}` : ''}`);
+
+  const lines = [
+    '# My Completed Books, Movies & TV Shows (for Book Recommendations)',
+    '',
+    'Here is what I have finished reading/watching along with my ratings. Based on my taste, please suggest my next 5 books to read (and briefly explain why each fits my taste):',
+    '',
+  ];
+
+  lines.push(`## Completed Books (${completedBooks.length})`);
+  lines.push(...(completedBooks.length ? completedBooks.map(formatEntry) : ['- (None yet)']));
+  lines.push('');
+
+  lines.push(`## Completed Movies (${completedMovies.length})`);
+  lines.push(...(completedMovies.length ? completedMovies.map(formatEntry) : ['- (None yet)']));
+  lines.push('');
+
+  lines.push(`## Completed TV Shows (${completedShows.length})`);
+  lines.push(...(completedShows.length ? completedShows.map(formatEntry) : ['- (None yet)']));
+
+  if (pendingBooks.length > 0) {
+    lines.push('');
+    lines.push(`## Already on My Bookshelf (Reading / To Read — please exclude)`);
+    lines.push(...pendingBooks);
+  }
+
+  return lines.join('\n');
 };
