@@ -361,9 +361,15 @@ export function buildFollowUpReminderAt(days = 3, now = new Date(), preferredTim
 }
 
 export async function showTaskReminderNotification(task, isRepeat = false) {
-  const title = `🔔 ${isRepeat ? 'Reminder still due: ' : 'Reminder: '}${task.content}`;
+  const waiting = isWaitingOnReply(task);
+  const waitingText = waiting ? getTaskReminderText(task) : null;
+  const title = waiting
+    ? waitingText.title
+    : `🔔 ${isRepeat ? 'Reminder still due: ' : 'Reminder: '}${task.content}`;
   const baseOptions = {
-    body: task.remarks ? task.remarks.slice(0, 120) : `Scheduled for ${formatReminderLabel(task.reminderAt)}`,
+    body: waiting
+      ? waitingText.body
+      : task.remarks ? task.remarks.slice(0, 120) : `Scheduled for ${formatReminderLabel(task.reminderAt)}`,
     icon: '/icons/icon-192.svg',
     badge: '/icons/icon-192.svg',
     tag: `task-reminder-${task.id}`,
@@ -393,4 +399,82 @@ export async function showTaskReminderNotification(task, isRepeat = false) {
   } catch {
     // Notifications unsupported in this context
   }
+}
+
+// ---------------------------------------------------------------------------
+// Work urgency + "waiting on reply"
+// ---------------------------------------------------------------------------
+
+const URGENCY_RANK = { overdue: 0, today: 1, soon: 2 };
+export const MAX_WAITING_ON_LENGTH = 200;
+export const WAITING_CHECK_TIME = '10:00';
+
+/**
+ * 'overdue' | 'today' | 'soon' (due within 3 days) for an open task with a due date, else null.
+ */
+export function getWorkUrgency(task, todayStr = formatLocalDate(new Date())) {
+  if (!task || task.isDeleted || task.column === 'completed' || !task.dueDate) return null;
+  const status = getDueDateStatus(task.dueDate, todayStr);
+  return status && status.state in URGENCY_RANK ? status.state : null;
+}
+
+export const isWaitingOnReply = (task) =>
+  Boolean(task) && typeof task.waitingOn === 'string' && task.waitingOn.trim() !== '';
+
+/** True once a waiting task's check-back reminder time has arrived. */
+export function isWaitingCheckDue(task, now = new Date()) {
+  return isWaitingOnReply(task) && isTaskReminderDue(task, now);
+}
+
+export function normalizeWaitingOn(text) {
+  return String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_WAITING_ON_LENGTH);
+}
+
+/**
+ * Splits work tasks into display sections, keeping the incoming order inside each section:
+ * - check: waiting tasks whose check-back time has come ("check your email")
+ * - urgent: overdue → due today → due within 3 days (incl. waiting tasks that are overdue/due today)
+ * - normal: everything else
+ * - waiting: waiting on a reply, check-back not yet due (soonest check first)
+ */
+export function arrangeWorkTasks(tasks = [], todayStr = formatLocalDate(new Date()), now = new Date()) {
+  const check = [];
+  const urgent = [];
+  const normal = [];
+  const waiting = [];
+  tasks.forEach((task) => {
+    const urgency = getWorkUrgency(task, todayStr);
+    if (isWaitingOnReply(task)) {
+      if (isTaskReminderDue(task, now)) check.push(task);
+      else if (urgency === 'overdue' || urgency === 'today') urgent.push(task);
+      else waiting.push(task);
+      return;
+    }
+    if (urgency) urgent.push(task);
+    else normal.push(task);
+  });
+  const rankOf = (t) => URGENCY_RANK[getWorkUrgency(t, todayStr)] ?? 3;
+  urgent.sort((a, b) => {
+    const diff = rankOf(a) - rankOf(b);
+    if (diff !== 0) return diff;
+    return String(a.dueDate || '').localeCompare(String(b.dueDate || ''));
+  });
+  waiting.sort((a, b) => String(a.reminderAt || '9999').localeCompare(String(b.reminderAt || '9999')));
+  return { check, urgent, normal, waiting };
+}
+
+/** Notification title/body for a task reminder; waiting tasks become "check your email" nudges. */
+export function getTaskReminderText(task, now = new Date()) {
+  if (isWaitingOnReply(task)) {
+    return {
+      title: `📧 Check your email: reply from ${task.waitingOn}`,
+      body: String(task.content || '').slice(0, 120),
+    };
+  }
+  return {
+    title: `Reminder: ${task?.content || 'Task'}`,
+    body: task?.remarks
+      ? String(task.remarks).slice(0, 120)
+      : `Scheduled for ${formatReminderLabel(task?.reminderAt, now)}`,
+  };
 }

@@ -114,8 +114,11 @@ import {
   buildFollowUpReminderAt,
   buildProgressNote,
   buildSnoozeDateTime,
+  arrangeWorkTasks,
   formatReminderLabel,
+  normalizeWaitingOn,
   sortWorkTasks,
+  WAITING_CHECK_TIME,
   WORK_SORT_OPTIONS,
 } from './utils/taskReminderUtils';
 import {
@@ -142,11 +145,16 @@ import {
   syncRemindersToServiceWorker,
 } from './utils/swReminderBridge';
 import {
+  buildMinimumWorkoutLog,
   computeWorkoutAnalysis,
   getDaysSinceLastWorkout,
   getLastExerciseLog,
   getWorkoutLogs,
+  getWorkoutStreak,
+  MINIMUM_WORKOUT_TITLE,
 } from './utils/workoutUtils';
+import WorkoutPushCard from './components/WorkoutPushCard';
+import { useWorkoutNudges } from './hooks/useWorkoutNudges';
 import { getSolarSkyState, loadSkyPreferences, saveSkyPreferences } from './utils/skyUtils';
 import {
   ACCENT_THEMES,
@@ -342,6 +350,9 @@ export default function TaskBoard({ user }) {
 
   // Returning seasons / next-episode heads-ups for the watchlist (while the app is open)
   useWatchlistAlerts(user, watchlist, medicineNow, showToast);
+
+  // Evening workout nudges (7:50 PM and 8:00 PM) on days with no workout logged
+  useWorkoutNudges(tasks, tasksLoaded, medicineNow, showToast);
 
   // Keep currentDate fresh across midnight without requiring a page reload.
   useEffect(() => {
@@ -595,21 +606,45 @@ export default function TaskBoard({ user }) {
       if (workOfficerFilter !== 'all') {
         filtered = filtered.filter((t) => String(t.officerId ?? '') === String(workOfficerFilter));
       }
-      if (workSortBy !== WORK_SORT_OPTIONS.DEFAULT) {
-        return sortWorkTasks(filtered, sortedTasks, workSortBy, medicineNow);
-      }
+      const ordered =
+        workSortBy !== WORK_SORT_OPTIONS.DEFAULT
+          ? sortWorkTasks(filtered, sortedTasks, workSortBy, medicineNow)
+          : filtered;
+      // Waiting-reply checks, then overdue / due today / due soon, then the rest, then waiting.
+      const { check, urgent, normal, waiting } = arrangeWorkTasks(ordered, currentDate, medicineNow || new Date());
+      return [...check, ...urgent, ...normal, ...waiting];
     }
     return filtered;
   }, [
     allActiveRootTasks,
     activeTab,
     todayDate,
+    currentDate,
     workSortBy,
     workTagFilter,
     workOfficerFilter,
     sortedTasks,
     medicineNow,
   ]);
+
+  // Section dividers for the Work tab ("Check for replies", "Urgent", "Other work", "Waiting on reply").
+  const workSectionHeaders = useMemo(() => {
+    const headers = new Map();
+    if (activeTab !== 'work' || taskSearchQuery.trim()) return headers;
+    const { check, urgent, normal, waiting } = arrangeWorkTasks(
+      activeTabTasks,
+      currentDate,
+      medicineNow || new Date()
+    );
+    if (check.length === 0 && urgent.length === 0 && waiting.length === 0) return headers;
+    if (check[0]) headers.set(check[0].id, { label: `📧 Check for replies (${check.length})`, tone: 'teal' });
+    if (urgent[0]) headers.set(urgent[0].id, { label: `⏳ Urgent (${urgent.length})`, tone: 'coral' });
+    if (normal[0]) headers.set(normal[0].id, { label: `Other work (${normal.length})`, tone: 'neutral' });
+    if (waiting[0]) headers.set(waiting[0].id, { label: `⌛ Waiting on reply (${waiting.length})`, tone: 'violet' });
+    return headers;
+  }, [activeTab, taskSearchQuery, activeTabTasks, currentDate, medicineNow]);
+
+  const workoutStreak = useMemo(() => getWorkoutStreak(tasks, currentDate), [tasks, currentDate]);
 
   const isWorkCustomView =
     activeTab === 'work' &&
@@ -978,6 +1013,139 @@ export default function TaskBoard({ user }) {
       console.error('Failed to add work progress note:', err);
       showToast("Couldn't save progress note. Check your connection.", { type: 'error' });
       return { ok: false, error: "Couldn't save progress note. Please try again." };
+    }
+  };
+
+  const handleSetWaiting = async (task, waitingOnText, days = 2) => {
+    const who = normalizeWaitingOn(waitingOnText);
+    if (!task?.id) return { ok: false, error: 'Task not found.' };
+    if (!who) return { ok: false, error: 'Write whose reply you are waiting for.' };
+    const safeDays = Math.max(1, Math.min(30, Math.round(Number(days) || 2)));
+    const reminderAt = buildFollowUpReminderAt(safeDays, new Date(), WAITING_CHECK_TIME);
+    const noteResult = buildProgressNote(`Waiting on reply: ${who}`, currentDate, Date.now(), task.progressNotes);
+    try {
+      await updateDoc(doc(db, 'tasks', task.id), {
+        waitingOn: who,
+        waitingSince: currentDate,
+        reminderAt,
+        lastActionAt: Date.now(),
+        ...(noteResult.ok ? { progressNotes: arrayUnion(noteResult.value) } : {}),
+      });
+      triggerHaptic('light');
+      if (isAndroidWidgetAvailable() && notificationPermission === 'default') {
+        requestNotificationPermission();
+      }
+      showToast(`Waiting on ${who}. Check-back reminder: ${formatReminderLabel(reminderAt)}`);
+      return { ok: true };
+    } catch (err) {
+      console.error('Failed to mark task as waiting:', err);
+      showToast("Couldn't save. Check your connection.", { type: 'error' });
+      return { ok: false, error: "Couldn't save. Please try again." };
+    }
+  };
+
+  const handleWaitingGotReply = async (task) => {
+    if (!task?.id) return;
+    const who = task.waitingOn || 'reply';
+    const noteResult = buildProgressNote(`Reply received: ${who}`, currentDate, Date.now(), task.progressNotes);
+    try {
+      await updateDoc(doc(db, 'tasks', task.id), {
+        waitingOn: null,
+        waitingSince: null,
+        reminderAt: null,
+        lastActionAt: Date.now(),
+        ...(noteResult.ok ? { progressNotes: arrayUnion(noteResult.value) } : {}),
+      });
+      triggerHaptic('success');
+      showToast(`Reply from ${who} noted. "${task.content}" is back in your work list.`);
+    } catch (err) {
+      console.error('Failed to clear waiting state:', err);
+      showToast("Couldn't save. Check your connection.", { type: 'error' });
+    }
+  };
+
+  const handleWaitingStill = async (task, days = 2) => {
+    if (!task?.id) return;
+    const safeDays = Math.max(1, Math.min(30, Math.round(Number(days) || 2)));
+    const reminderAt = buildFollowUpReminderAt(safeDays, new Date(), WAITING_CHECK_TIME);
+    const noteResult = buildProgressNote(
+      `Still waiting on ${task.waitingOn || 'reply'}, checking again in ${safeDays}d`,
+      currentDate,
+      Date.now(),
+      task.progressNotes
+    );
+    try {
+      await updateDoc(doc(db, 'tasks', task.id), {
+        reminderAt,
+        lastActionAt: Date.now(),
+        ...(noteResult.ok ? { progressNotes: arrayUnion(noteResult.value) } : {}),
+      });
+      triggerHaptic('light');
+      showToast(`I'll remind you to check again ${formatReminderLabel(reminderAt)}`);
+    } catch (err) {
+      console.error('Failed to snooze waiting check:', err);
+      showToast("Couldn't save. Check your connection.", { type: 'error' });
+    }
+  };
+
+  const handleLogMinimumWorkout = async () => {
+    if (!user) return false;
+    const todayStr = formatLocalDate(new Date());
+    const log = buildMinimumWorkoutLog(todayStr);
+    const existing = tasks.find(
+      (t) => !t.isDeleted && !t.parentId && t.content === MINIMUM_WORKOUT_TITLE
+    );
+    try {
+      let taskId;
+      if (existing) {
+        const logs = getWorkoutLogs(existing);
+        if (logs.some((l) => l?.date === todayStr && l?.quick)) {
+          showToast('10-min minimum already logged today 💪');
+          return true;
+        }
+        await updateDoc(doc(db, 'tasks', existing.id), {
+          column: 'completed',
+          previousColumn: 'workout',
+          completedDate: todayStr,
+          completedDates: arrayUnion(todayStr),
+          workoutLogs: [...logs, log],
+          workoutMetrics: { date: todayStr, setsData: [] },
+          lastActionAt: Date.now(),
+        });
+        taskId = existing.id;
+      } else {
+        const nowMs = Date.now();
+        const ref = await addDoc(collection(db, 'tasks'), {
+          userId: user.uid,
+          content: MINIMUM_WORKOUT_TITLE,
+          column: 'completed',
+          previousColumn: 'workout',
+          frequency: 'One Time',
+          workoutType: 'bodyweight',
+          startDate: todayStr,
+          completedDate: todayStr,
+          completedDates: [todayStr],
+          workoutLogs: [log],
+          workoutMetrics: { date: todayStr, setsData: [] },
+          isDeleted: false,
+          createdAt: nowMs,
+          lastActionAt: nowMs,
+          order: nowMs,
+        });
+        taskId = ref.id;
+      }
+      triggerHaptic('success');
+      showToast('⚡ 10-min minimum logged. Streak kept!');
+      const awardRes = await awardUserXP(user.uid, 'workout_logged', 30, taskId, { dedupeTaskId: true });
+      if (awardRes?.awarded !== false) {
+        await incrementDailyChallenge(user.uid);
+      }
+      await updateStreak(user.uid);
+      return true;
+    } catch (err) {
+      console.error('Failed to log minimum workout:', err);
+      showToast("Couldn't log the workout. Check your connection.", { type: 'error' });
+      return false;
     }
   };
 
@@ -2101,6 +2269,11 @@ export default function TaskBoard({ user }) {
       setCurrentView('medicines');
       return true;
     }
+    if (data.kind === 'workout_nudge') {
+      setCurrentView('board');
+      setActiveTab('workout');
+      return true;
+    }
     if (action === 'done' && data.taskId) {
       const targetTask = tasks.find((t) => t.id === data.taskId);
       if (!targetTask) return false;
@@ -2928,6 +3101,20 @@ export default function TaskBoard({ user }) {
                           />
                         </>
                       )}
+                      {(activeTab === 'today' || activeTab === 'workout') && (
+                        <WorkoutPushCard
+                          streak={workoutStreak}
+                          compact={activeTab === 'today'}
+                          onStartWorkout={
+                            activeTab === 'today'
+                              ? () => setActiveTab('workout')
+                              : pendingWorkoutsToday[0]
+                                ? () => openWorkoutLogForTask(pendingWorkoutsToday[0], currentDate)
+                                : undefined
+                          }
+                          onLogMinimum={handleLogMinimumWorkout}
+                        />
+                      )}
 
                       {activeTab === 'work' && (
                         <div className="flex flex-col gap-2.5">
@@ -3092,6 +3279,7 @@ export default function TaskBoard({ user }) {
 
                     <TaskList
                       rootTasks={visibleRootTasks}
+                      sectionHeaders={workSectionHeaders}
                       sortedTasks={sortedTasks}
                       expandedTasks={expandedTasks}
                       onTaskClick={(id) => setExpandedTasks((p) => ({ ...p, [id]: !p[id] }))}
@@ -3119,6 +3307,9 @@ export default function TaskBoard({ user }) {
                       onTouchTask={handleTouchTask}
                       onAddWorkNote={handleAddWorkNote}
                       onWorkFollowUp={handleWorkFollowUp}
+                      onSetWaiting={handleSetWaiting}
+                      onWaitingGotReply={handleWaitingGotReply}
+                      onWaitingStill={handleWaitingStill}
                       onUploadTaskPdf={handleUploadTaskPdf}
                       onDownloadTaskPdf={handleDownloadTaskPdf}
                       onDeleteTaskPdf={handleDeleteTaskPdf}
@@ -3331,6 +3522,9 @@ export default function TaskBoard({ user }) {
                       onTouchTask={handleTouchTask}
                       onAddWorkNote={handleAddWorkNote}
                       onWorkFollowUp={handleWorkFollowUp}
+                      onSetWaiting={handleSetWaiting}
+                      onWaitingGotReply={handleWaitingGotReply}
+                      onWaitingStill={handleWaitingStill}
                       onUploadTaskPdf={handleUploadTaskPdf}
                       onDownloadTaskPdf={handleDownloadTaskPdf}
                       onDeleteTaskPdf={handleDeleteTaskPdf}

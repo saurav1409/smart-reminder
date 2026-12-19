@@ -17,7 +17,9 @@ import {
   formatReminderLabel,
   getDaysSinceLastAction,
   getDueDateStatus,
+  getWorkUrgency,
   isTaskReminderDue,
+  isWaitingOnReply,
   normalizeProgressNotes,
 } from '../utils/taskReminderUtils';
 import {
@@ -76,6 +78,10 @@ export default function TaskList({
   onTouchTask,
   onAddWorkNote,
   onWorkFollowUp,
+  onSetWaiting,
+  onWaitingGotReply,
+  onWaitingStill,
+  sectionHeaders = null,
   onUploadTaskPdf,
   onDownloadTaskPdf,
   onDeleteTaskPdf,
@@ -100,6 +106,11 @@ export default function TaskList({
   const [xpPopIds, setXpPopIds] = useState({});
   const [expandedRemarks, setExpandedRemarks] = useState({});
   const [noteTaskId, setNoteTaskId] = useState(null);
+  const [waitingTaskId, setWaitingTaskId] = useState(null);
+  const [waitingDraft, setWaitingDraft] = useState('');
+  const [waitingDays, setWaitingDays] = useState(2);
+  const [waitingError, setWaitingError] = useState('');
+  const [savingWaiting, setSavingWaiting] = useState(false);
   const [noteDraft, setNoteDraft] = useState('');
   const [noteError, setNoteError] = useState('');
   const [savingNote, setSavingNote] = useState(false);
@@ -185,6 +196,31 @@ export default function TaskList({
       await onDeleteTaskPdf(task, att);
     } finally {
       setDeletingPdfId(null);
+    }
+  };
+
+  const openWaitingEditor = (task) => {
+    setWaitingTaskId((curr) => (curr === task.id ? null : task.id));
+    setWaitingDraft(task.waitingOn || '');
+    setWaitingDays(2);
+    setWaitingError('');
+  };
+
+  const handleSaveWaiting = async (e, task) => {
+    e.preventDefault();
+    if (!onSetWaiting || savingWaiting) return;
+    setSavingWaiting(true);
+    setWaitingError('');
+    try {
+      const result = await onSetWaiting(task, waitingDraft, waitingDays);
+      if (result?.ok) {
+        setWaitingTaskId(null);
+        setWaitingDraft('');
+      } else {
+        setWaitingError(result?.error || 'Could not save.');
+      }
+    } finally {
+      setSavingWaiting(false);
     }
   };
 
@@ -373,6 +409,18 @@ export default function TaskList({
         const taskTags = Array.isArray(task.tags) ? task.tags.filter(Boolean) : [];
         const hasOfficer = Boolean(task.officerName);
         const showHighPriority = !isCompleted && task.priority === 'High';
+        const isWorkRow = !isCompleted && task.column === 'work';
+        const isWaiting = isWorkRow && isWaitingOnReply(task);
+        const waitingCheckDue = isWaiting && reminderIsDue;
+        const workUrgency = isWorkRow ? getWorkUrgency(task, formatLocalDate(now || new Date())) : null;
+        const urgencyClass = waitingCheckDue
+          ? 'urgency-check'
+          : workUrgency
+            ? `urgency-${workUrgency}`
+            : isWaiting
+              ? 'urgency-waiting'
+              : '';
+        const sectionHeader = sectionHeaders?.get?.(task.id) || null;
         const categoryKey = isCompleted && task.previousColumn ? task.previousColumn : task.column;
         const categoryMeta = CATEGORY_META[categoryKey] || null;
         const showCategoryPill = showCategoryBadge && Boolean(categoryMeta);
@@ -402,6 +450,24 @@ export default function TaskList({
 
         return (
           <Fragment key={task.id}>
+            {sectionHeader && (
+              <div className={`flex items-center gap-2.5 ${index === 0 ? '' : 'pt-2'} pb-0.5`}>
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-wider ${
+                    sectionHeader.tone === 'coral'
+                      ? 'border-coral/30 bg-coral-soft text-coral'
+                      : sectionHeader.tone === 'teal'
+                        ? 'border-teal/30 bg-teal-soft text-teal-dark'
+                        : sectionHeader.tone === 'violet'
+                          ? 'border-violet/25 bg-violet-soft text-violet'
+                          : 'border-line bg-mist text-ink-soft'
+                  }`}
+                >
+                  {sectionHeader.label}
+                </span>
+                <div className="flex-1 border-t border-line" />
+              </div>
+            )}
             {showCompletedSearchDivider && (
               <div className="flex items-center gap-2.5 pt-2 pb-0.5">
                 <div className="flex-1 border-t border-line" />
@@ -417,7 +483,7 @@ export default function TaskList({
             onDragStart={(e) => handleDragStart(e, task.id)}
             onDragOver={handleDragOver}
             onDrop={(e) => handleDrop(e, task.id)}
-            className={`board-glass-card task-card-enter ${officerPickerTaskId === task.id ? 'relative z-30' : ''} border border-t-line border-r-line border-b-line rounded-2xl p-3.5 sm:p-4 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 ${
+            className={`board-glass-card task-card-enter ${urgencyClass} ${officerPickerTaskId === task.id ? 'relative z-30' : ''} border border-t-line border-r-line border-b-line rounded-2xl p-3.5 sm:p-4 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 ${
               hoverTintClass
             } ${cardEdgeClass} border-l-4 ${isBeingDragged ? 'opacity-40 scale-95 rotate-1 shadow-xl' : ''} ${
               isCompleted ? 'opacity-70 bg-mist/40' : ''
@@ -565,7 +631,7 @@ export default function TaskList({
                       )}
                     </div>
                   )}
-                  {(showCategoryPill || showHighPriority || dueStatus || hasOfficer || taskTags.length > 0 || showWorkAge || showWorkoutAge || isSkillTask || hasReminder) && (
+                  {(showCategoryPill || showHighPriority || dueStatus || hasOfficer || taskTags.length > 0 || showWorkAge || showWorkoutAge || isSkillTask || hasReminder || isWorkRow) && (
                     <div className="mt-2 flex items-center gap-1.5 sm:gap-2 flex-wrap">
                       {showCategoryPill && (
                         <span
@@ -714,7 +780,7 @@ export default function TaskList({
                           <span>+ Note</span>
                         </button>
                       )}
-                      {showWorkAge && onWorkFollowUp && (
+                      {showWorkAge && onWorkFollowUp && !isWaiting && (
                         <span
                           className="inline-flex items-center gap-1 rounded-full border border-teal/30 bg-teal-soft/55 px-2 py-0.5 text-[11px] font-semibold text-teal-dark"
                           title="Log follow-up today & set reminder"
@@ -782,7 +848,76 @@ export default function TaskList({
                           <span>{hasOfficer ? '↻ Officer' : '+ Officer'}</span>
                         </button>
                       )}
-                      {hasReminder && (
+                      {isWaiting && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                            waitingCheckDue
+                              ? 'bg-teal text-white border-teal'
+                              : 'bg-violet-soft/80 text-violet border-violet/25'
+                          }`}
+                          title={task.waitingSince ? `Waiting since ${task.waitingSince}` : 'Waiting on a reply'}
+                        >
+                          <span>📧</span>
+                          <span className="max-w-[220px] truncate">
+                            {waitingCheckDue
+                              ? `Check email: ${task.waitingOn}'s reply`
+                              : `Waiting on ${task.waitingOn}${
+                                  task.reminderAt ? ` · check ${formatReminderLabel(task.reminderAt, now || new Date())}` : ''
+                                }`}
+                          </span>
+                          {onWaitingGotReply && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onWaitingGotReply(task);
+                              }}
+                              className={`ml-0.5 rounded-full px-1.5 py-0.25 text-[10px] font-bold transition active:scale-95 ${
+                                waitingCheckDue ? 'bg-paper/90 text-teal-dark hover:bg-paper' : 'bg-paper/80 text-violet hover:bg-paper'
+                              }`}
+                              aria-label={`Reply received for ${task.content}`}
+                              title="Reply received: stop waiting"
+                            >
+                              ✓ Got reply
+                            </button>
+                          )}
+                          {onWaitingStill && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onWaitingStill(task, 2);
+                              }}
+                              className={`rounded-full px-1.5 py-0.25 text-[10px] font-bold transition active:scale-95 ${
+                                waitingCheckDue ? 'bg-paper/90 text-teal-dark hover:bg-paper' : 'bg-paper/80 text-violet hover:bg-paper'
+                              }`}
+                              aria-label={`Still waiting, remind again in 2 days for ${task.content}`}
+                              title="Still waiting: remind me again in 2 days"
+                            >
+                              +2d
+                            </button>
+                          )}
+                        </span>
+                      )}
+                      {isWorkRow && !isWaiting && onSetWaiting && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openWaitingEditor(task);
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition active:scale-95 ${
+                            waitingTaskId === task.id
+                              ? 'bg-violet text-white border-violet'
+                              : 'bg-violet-soft/60 text-violet border-violet/25 hover:bg-violet hover:text-white'
+                          }`}
+                          title="Waiting on a reply from someone? Get reminded to check your email"
+                          aria-expanded={waitingTaskId === task.id}
+                        >
+                          <span>📧 Waiting</span>
+                        </button>
+                      )}
+                      {hasReminder && !isWaiting && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -808,7 +943,9 @@ export default function TaskList({
                   {isCompleted && task.workoutMetrics && (
                     <div className="mt-2 text-xs font-mono bg-teal-soft/30 border border-teal/20 rounded-xl p-2 text-teal-dark animate-fade-in">
                       <span className="font-bold">Logged:</span> {task.workoutMetrics.date} |{' '}
-                      {task.workoutMetrics.setsData?.map((s, i) => `Set ${i + 1}: ${s.weight ? `${s.weight}kg × ` : ''}${s.reps}r`).join(' | ')}
+                      {task.workoutMetrics.setsData?.length
+                        ? task.workoutMetrics.setsData.map((s, i) => `Set ${i + 1}: ${s.weight ? `${s.weight}kg × ` : ''}${s.reps}r`).join(' | ')
+                        : 'Quick session'}
                     </div>
                   )}
                 </div>
@@ -1014,6 +1151,68 @@ export default function TaskList({
                   Close
                 </button>
               </div>
+            )}
+
+            {waitingTaskId === task.id && isWorkRow && onSetWaiting && (
+              <form
+                onSubmit={(e) => handleSaveWaiting(e, task)}
+                onClick={(e) => e.stopPropagation()}
+                className="mt-3 pt-3 border-t border-line/60 flex flex-col gap-2 animate-fade-in"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <input
+                    type="text"
+                    value={waitingDraft}
+                    onChange={(e) => {
+                      setWaitingDraft(e.target.value);
+                      if (waitingError) setWaitingError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setWaitingTaskId(null);
+                      }
+                    }}
+                    maxLength={200}
+                    placeholder="Waiting on whose reply? e.g. Accounts team, budget approval"
+                    aria-label={`Whose reply is ${task.content} waiting on`}
+                    autoFocus
+                    className="min-w-0 flex-1 rounded-xl border border-violet/40 bg-mist/40 px-3 py-2 text-base sm:text-xs text-ink placeholder:text-ink-faint outline-none focus:border-violet focus:bg-paper transition"
+                  />
+                  <label className="flex flex-none items-center gap-1.5 text-[11px] font-semibold text-ink-soft">
+                    <span>Check email in</span>
+                    <select
+                      value={waitingDays}
+                      onChange={(e) => setWaitingDays(Number(e.target.value))}
+                      className="rounded-lg border border-line bg-paper px-1.5 py-1 text-[11px] text-ink outline-none focus:border-violet"
+                    >
+                      {[1, 2, 3, 5, 7].map((d) => (
+                        <option key={d} value={d}>
+                          {d === 1 ? '1 day' : `${d} days`}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="hidden sm:inline">at 10 AM</span>
+                  </label>
+                  <div className="flex items-center gap-1.5 justify-end flex-none">
+                    <button
+                      type="button"
+                      onClick={() => setWaitingTaskId(null)}
+                      className="h-8 px-3 rounded-xl bg-mist text-ink-soft hover:text-ink text-xs font-semibold transition active:scale-95"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingWaiting || !waitingDraft.trim()}
+                      className="h-8 px-3.5 rounded-xl bg-violet text-white hover:brightness-105 text-xs font-semibold transition active:scale-95 disabled:opacity-50"
+                    >
+                      {savingWaiting ? 'Saving...' : 'Start waiting'}
+                    </button>
+                  </div>
+                </div>
+                {waitingError && <p className="text-[11px] font-medium text-coral">{waitingError}</p>}
+              </form>
             )}
 
             {noteTaskId === task.id && showWorkAge && onAddWorkNote && (

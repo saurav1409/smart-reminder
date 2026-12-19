@@ -1,4 +1,5 @@
-import { formatReminderLabel } from './taskReminderUtils.js';
+import { getTaskReminderText } from './taskReminderUtils.js';
+import { buildWorkoutNudges } from './workoutUtils.js';
 
 const PERIODIC_SYNC_TAG = 'dayboard-check-reminders';
 const PERIODIC_SYNC_MIN_INTERVAL_MS = 15 * 60 * 1000;
@@ -14,9 +15,10 @@ export function buildSwReminderPayload(tasks = [], todayDoses = [], now = new Da
       id: t.id,
       content: String(t.content || '').slice(0, 120),
       reminderAt: t.reminderAt,
-      body: t.remarks
-        ? String(t.remarks).slice(0, 120)
-        : `Scheduled for ${formatReminderLabel(t.reminderAt, now)}`,
+      ...(() => {
+        const { title, body } = getTaskReminderText(t, now);
+        return { title, body };
+      })(),
     }));
 
   const doseItems = todayDoses
@@ -29,9 +31,19 @@ export function buildSwReminderPayload(tasks = [], todayDoses = [], now = new Da
       body: [d.medicine.dosage, `Scheduled for ${d.time}`].filter(Boolean).join(' · '),
     }));
 
+  // Today's and tomorrow's evening workout nudges (already dropped once a workout is logged today).
+  const workoutNudges = buildWorkoutNudges(tasks, now, 2).map((n) => ({
+    id: n.id,
+    date: n.dateStr,
+    time: n.time,
+    title: n.title,
+    body: n.body,
+  }));
+
   return {
     tasks: taskItems,
     doses: doseItems,
+    workoutNudges,
     updatedAt: now.getTime(),
   };
 }

@@ -485,3 +485,127 @@ export function getNextOverloadSuggestion(lastSessionLog, isBodyweight = true) {
   return `Target: beat last time's ${totalReps} total reps (aim for ${targetReps}+)`;
 }
 
+
+// ---------------------------------------------------------------------------
+// Daily workout push: streak, evening nudges, 10-minute minimum
+// ---------------------------------------------------------------------------
+
+export const WORKOUT_NUDGE_TIMES = ['19:50', '20:00'];
+export const WORKOUT_NUDGE_PREFIX = 'workout_nudge_';
+export const MINIMUM_WORKOUT_TITLE = '10-min minimum workout';
+export const MINIMUM_WORKOUT_MINUTES = 10;
+export const MINIMUM_WORKOUT_STEPS = [
+  { label: 'Warm-up: march on the spot or jumping jacks', detail: '2 min' },
+  { label: 'Squats', detail: '10 reps' },
+  { label: 'Push-ups (knees are fine)', detail: '8 reps' },
+  { label: 'Glute bridges', detail: '10 reps' },
+  { label: 'Plank', detail: '20 sec' },
+  { label: 'Repeat the 4 moves above', detail: '3 rounds in total' },
+  { label: 'Stretch it out', detail: '1 min' },
+];
+
+/** Set of `YYYY-MM-DD` dates with at least one logged workout (any exercise, incl. the minimum). */
+export function getWorkoutLogDates(tasks = []) {
+  const dates = new Set();
+  tasks.forEach((task) => {
+    if (!task || task.isDeleted) return;
+    getWorkoutLogs(task).forEach((log) => {
+      if (typeof log?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(log.date)) dates.add(log.date);
+    });
+  });
+  return dates;
+}
+
+export const hasWorkoutLoggedOn = (tasks = [], dateStr) => getWorkoutLogDates(tasks).has(dateStr);
+
+/**
+ * Consecutive days with a logged workout.
+ * - current: streak ending today (if logged today) or yesterday (still alive until tonight)
+ * - loggedToday: whether today already counts
+ * - atRisk: a streak exists but today isn't logged yet
+ * - longest: best run ever
+ */
+export function getWorkoutStreak(tasks = [], todayStr = formatLocalDate(new Date())) {
+  const dates = getWorkoutLogDates(tasks);
+  const today = parseLocalDate(todayStr);
+  if (!today) return { current: 0, loggedToday: false, atRisk: false, longest: 0 };
+
+  const loggedToday = dates.has(todayStr);
+  const cursor = new Date(today);
+  if (!loggedToday) cursor.setDate(cursor.getDate() - 1);
+  let current = 0;
+  while (dates.has(formatLocalDate(cursor))) {
+    current += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
+  let longest = 0;
+  let run = 0;
+  let prev = null;
+  [...dates].sort().forEach((dateStr) => {
+    const d = parseLocalDate(dateStr);
+    if (prev && localDayDiff(prev.getTime(), d) === 1) run += 1;
+    else run = 1;
+    longest = Math.max(longest, run);
+    prev = d;
+  });
+
+  return { current, loggedToday, atRisk: !loggedToday && current > 0, longest: Math.max(longest, current) };
+}
+
+/**
+ * Evening workout nudges (7:50 PM and 8:00 PM local) for today and the next `days - 1` days.
+ * Today's nudges are dropped once a workout is logged today or once their time has passed.
+ */
+export function buildWorkoutNudges(tasks = [], now = new Date(), days = 7) {
+  const todayStr = formatLocalDate(now);
+  const streak = getWorkoutStreak(tasks, todayStr);
+  const nudges = [];
+  for (let offset = 0; offset < days; offset += 1) {
+    const day = new Date(now);
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() + offset);
+    const dateStr = formatLocalDate(day);
+    if (offset === 0 && streak.loggedToday) continue;
+
+    WORKOUT_NUDGE_TIMES.forEach((time, index) => {
+      const [hh, mm] = time.split(':').map(Number);
+      const at = new Date(day);
+      at.setHours(hh, mm, 0, 0);
+      if (at.getTime() <= now.getTime()) return;
+
+      let title;
+      let body;
+      if (index === 0) {
+        title = '🏋️ Workout time';
+        if (offset === 0 && streak.current > 0) {
+          body = `Keep your ${streak.current}-day streak alive. Even the 10-min minimum counts.`;
+        } else if (offset === 0) {
+          body = 'Start a new streak tonight. Even the 10-min minimum counts.';
+        } else {
+          body = 'Time for your evening workout. Even the 10-min minimum counts.';
+        }
+      } else {
+        title = '⏰ Still time to work out';
+        body = 'No workout logged yet today. Do the 10-min minimum now.';
+      }
+      nudges.push({
+        id: `${WORKOUT_NUDGE_PREFIX}${dateStr}_${time.replace(':', '')}`,
+        dateStr,
+        time,
+        triggerAtMs: at.getTime(),
+        title,
+        body,
+      });
+    });
+  }
+  return nudges;
+}
+
+/** A quick "10-min minimum" log entry; it counts as a workout for streaks and the calendar. */
+export const buildMinimumWorkoutLog = (dateStr) => ({
+  date: dateStr,
+  setsData: [],
+  quick: true,
+  durationMin: MINIMUM_WORKOUT_MINUTES,
+});

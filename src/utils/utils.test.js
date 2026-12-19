@@ -2144,3 +2144,117 @@ test('getStaleWorkTasks flags stale High-priority or due-soon Work tasks', () =>
 
 
 
+
+// ---------------------------------------------------------------------------
+// Work urgency, waiting on reply, workout streak + evening nudges
+// ---------------------------------------------------------------------------
+import {
+  arrangeWorkTasks,
+  getTaskReminderText,
+  getWorkUrgency,
+  isWaitingCheckDue,
+  normalizeWaitingOn,
+} from './taskReminderUtils.js';
+import {
+  buildMinimumWorkoutLog,
+  buildWorkoutNudges,
+  getWorkoutStreak,
+} from './workoutUtils.js';
+
+test('getWorkUrgency flags overdue, due today and due within 3 days only', () => {
+  const today = '2026-12-19';
+  assert.equal(getWorkUrgency({ column: 'work', dueDate: '2026-12-17' }, today), 'overdue');
+  assert.equal(getWorkUrgency({ column: 'work', dueDate: '2026-12-19' }, today), 'today');
+  assert.equal(getWorkUrgency({ column: 'work', dueDate: '2026-12-22' }, today), 'soon');
+  assert.equal(getWorkUrgency({ column: 'work', dueDate: '2026-12-23' }, today), null);
+  assert.equal(getWorkUrgency({ column: 'work' }, today), null);
+  assert.equal(getWorkUrgency({ column: 'completed', dueDate: '2026-12-17' }, today), null);
+});
+
+test('arrangeWorkTasks puts reply checks first, then urgent by due date, then the rest, then waiting', () => {
+  const now = new Date(2026, 11, 19, 12, 0);
+  const today = '2026-12-19';
+  const tasks = [
+    { id: 'plain1', column: 'work' },
+    { id: 'soon', column: 'work', dueDate: '2026-12-21' },
+    { id: 'waitLater', column: 'work', waitingOn: 'HR', reminderAt: '2026-12-22T10:00' },
+    { id: 'overdue', column: 'work', dueDate: '2026-12-10' },
+    { id: 'waitDue', column: 'work', waitingOn: 'Accounts', reminderAt: '2026-12-19T10:00' },
+    { id: 'today', column: 'work', dueDate: '2026-12-19' },
+    { id: 'waitOverdue', column: 'work', waitingOn: 'IT', reminderAt: '2026-12-25T10:00', dueDate: '2026-12-18' },
+    { id: 'plain2', column: 'work' },
+  ];
+  const { check, urgent, normal, waiting } = arrangeWorkTasks(tasks, today, now);
+  assert.deepEqual(check.map((t) => t.id), ['waitDue']);
+  assert.deepEqual(urgent.map((t) => t.id), ['overdue', 'waitOverdue', 'today', 'soon']);
+  assert.deepEqual(normal.map((t) => t.id), ['plain1', 'plain2']);
+  assert.deepEqual(waiting.map((t) => t.id), ['waitLater']);
+});
+
+test('waiting helpers: trimming, due check and "check your email" reminder text', () => {
+  assert.equal(normalizeWaitingOn('  Accounts   team '), 'Accounts team');
+  assert.equal(normalizeWaitingOn('x'.repeat(300)).length, 200);
+  const task = { column: 'work', content: 'Budget file', waitingOn: 'Accounts', reminderAt: '2026-12-21T10:00' };
+  assert.equal(isWaitingCheckDue(task, new Date(2026, 11, 21, 9, 59)), false);
+  assert.equal(isWaitingCheckDue(task, new Date(2026, 11, 21, 10, 0)), true);
+  const text = getTaskReminderText(task);
+  assert.match(text.title, /Check your email: reply from Accounts/);
+  assert.equal(text.body, 'Budget file');
+  assert.equal(getTaskReminderText({ content: 'Call bank', remarks: 'ask re: card' }).title, 'Reminder: Call bank');
+});
+
+test('getWorkoutStreak counts consecutive logged days and keeps yesterday\'s streak alive until tonight', () => {
+  const tasks = [
+    { id: 'a', column: 'completed', workoutLogs: [{ date: '2026-12-16' }, { date: '2026-12-17' }] },
+    { id: 'b', column: 'workout', workoutLogs: [{ date: '2026-12-18' }, { date: '2026-12-10' }, { date: '2026-12-11' }] },
+    { id: 'gone', isDeleted: true, workoutLogs: [{ date: '2026-12-15' }] },
+  ];
+  const before = getWorkoutStreak(tasks, '2026-12-19');
+  assert.deepEqual(before, { current: 3, loggedToday: false, atRisk: true, longest: 3 });
+
+  const withToday = [...tasks, { id: 'm', workoutLogs: [buildMinimumWorkoutLog('2026-12-19')] }];
+  const after = getWorkoutStreak(withToday, '2026-12-19');
+  assert.equal(after.current, 4);
+  assert.equal(after.loggedToday, true);
+  assert.equal(after.atRisk, false);
+
+  const broken = getWorkoutStreak(tasks, '2026-12-21');
+  assert.equal(broken.current, 0);
+  assert.equal(broken.atRisk, false);
+  assert.equal(broken.longest, 3);
+});
+
+test('buildWorkoutNudges schedules 7:50 PM and 8:00 PM, skipping today once a workout is logged', () => {
+  const now = new Date(2026, 11, 19, 12, 0);
+  const none = buildWorkoutNudges([], now, 2);
+  assert.deepEqual(none.map((n) => n.id), [
+    'workout_nudge_2026-12-19_1950',
+    'workout_nudge_2026-12-19_2000',
+    'workout_nudge_2026-12-20_1950',
+    'workout_nudge_2026-12-20_2000',
+  ]);
+  assert.equal(new Date(none[0].triggerAtMs).getHours(), 19);
+  assert.equal(new Date(none[0].triggerAtMs).getMinutes(), 50);
+  assert.equal(new Date(none[1].triggerAtMs).getHours(), 20);
+
+  const logged = buildWorkoutNudges([{ id: 'w', workoutLogs: [{ date: '2026-12-19' }] }], now, 2);
+  assert.deepEqual(logged.map((n) => n.dateStr), ['2026-12-20', '2026-12-20']);
+
+  const afterFirst = buildWorkoutNudges([], new Date(2026, 11, 19, 19, 55), 1);
+  assert.deepEqual(afterFirst.map((n) => n.time), ['20:00']);
+
+  const streaky = buildWorkoutNudges([{ id: 'w', workoutLogs: [{ date: '2026-12-18' }] }], now, 1);
+  assert.match(streaky[0].body, /1-day streak/);
+});
+
+test('buildSwReminderPayload includes today\'s workout nudges and waiting-reply titles', () => {
+  const now = new Date(2026, 11, 19, 12, 0);
+  const payload = buildSwReminderPayload(
+    [{ id: 't1', column: 'work', content: 'Budget file', waitingOn: 'Accounts', reminderAt: '2026-12-21T10:00' }],
+    [],
+    now
+  );
+  assert.match(payload.tasks[0].title, /Check your email/);
+  assert.equal(payload.workoutNudges[0].date, '2026-12-19');
+  assert.equal(payload.workoutNudges[0].time, '19:50');
+});

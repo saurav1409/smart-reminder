@@ -303,7 +303,7 @@ export default function WorkoutCalendar({
                     </button>
                   </div>
                   <p className="text-[10px] font-mono text-teal-dark truncate mt-0.5 m-0">
-                    {formatSetsPreview(entry.log?.setsData)}
+                    {entry.log?.quick ? '⚡ 10-min minimum' : formatSetsPreview(entry.log?.setsData)}
                   </p>
                 </div>
               ))}

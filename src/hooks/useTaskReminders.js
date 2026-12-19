@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { notificationsSupported, requestMedicineNotificationPermission } from '../medicineUtils';
 import { parseLocalDateTime } from '../utils/dateUtils';
-import { formatReminderLabel, isTaskReminderDue, showTaskReminderNotification } from '../utils/taskReminderUtils';
+import { getTaskReminderText, isTaskReminderDue, showTaskReminderNotification } from '../utils/taskReminderUtils';
 import {
   checkNativeNotificationPermission,
   isAndroidWidgetAvailable,
@@ -72,12 +72,11 @@ export function useTaskReminders(tasks, now) {
         if (!dt) return null;
         const triggerAtMs = dt.getTime();
         if (triggerAtMs <= nowMs + 1000 || triggerAtMs > horizonMs) return null;
+        const { title, body } = getTaskReminderText(task, new Date(nowMs));
         return {
           id: `task_${task.id}`,
-          title: `Reminder: ${task.content || 'Task'}`,
-          body: task.remarks
-            ? String(task.remarks).slice(0, 120)
-            : `Scheduled for ${formatReminderLabel(task.reminderAt, new Date(nowMs))}`,
+          title,
+          body,
           triggerAtMs,
           channelId: 'dayboard_reminders',
           action: 'open',

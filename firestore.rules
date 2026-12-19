@@ -63,6 +63,8 @@ service cloud.firestore {
     //   - officerFileNo: string | null (optional, <= 200 chars, mutable on update)
     //   - progressNotes: list | null (optional, <= 1000 items of {date, text, at}, mutable on update)
     //   - attachments: list | null (optional, <= 50 items of Google Drive PDF metadata, mutable on update)
+    //   - waitingOn: string | null (optional, <= 200 chars) - whose reply a Work task is waiting on
+    //   - waitingSince: string | null (optional, YYYY-MM-DD or '')
     //
     // Collection: exercises
     // Document ID: auto-generated
@@ -415,7 +417,7 @@ service cloud.firestore {
           'createdAt', 'skippedDates', 'completedDates', 'workoutMetrics',
           'workoutLogs', 'habitLogs', 'lastActionAt', 'reminderAt',
           'dueDate', 'tags', 'officerId', 'officerName', 'officerFileNo',
-          'progressNotes', 'attachments'
+          'progressNotes', 'attachments', 'waitingOn', 'waitingSince'
         ]) &&
         hasRequiredFields(['userId', 'content', 'column']) &&
         validString(data.userId, 1, 128) &&
@@ -472,7 +474,9 @@ service cloud.firestore {
         (!('progressNotes' in data) || data.progressNotes == null ||
           (data.progressNotes is list && data.progressNotes.size() <= 1000)) &&
         (!('attachments' in data) || data.attachments == null ||
-          (data.attachments is list && data.attachments.size() <= 50));
+          (data.attachments is list && data.attachments.size() <= 50)) &&
+        isOptionalNullableString(data, 'waitingOn', 200) &&
+        isOptionalDateString(data, 'waitingSince');
     }
 
     function isValidExercise(data) {
