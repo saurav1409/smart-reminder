@@ -111,6 +111,7 @@ import {
   subscribeKoshAuth,
 } from './utils/financeBriefingUtils';
 import {
+  buildFollowUpReminderAt,
   buildProgressNote,
   buildSnoozeDateTime,
   formatReminderLabel,
@@ -977,6 +978,41 @@ export default function TaskBoard({ user }) {
       console.error('Failed to add work progress note:', err);
       showToast("Couldn't save progress note. Check your connection.", { type: 'error' });
       return { ok: false, error: "Couldn't save progress note. Please try again." };
+    }
+  };
+
+  const handleWorkFollowUp = async (task, days = 3) => {
+    if (!task?.id) return;
+    const safeDays = Math.max(1, Math.round(Number(days) || 3));
+    const existingTime =
+      typeof task.reminderAt === 'string' && task.reminderAt.includes('T')
+        ? task.reminderAt.split('T')[1]?.slice(0, 5)
+        : '10:00';
+    const nextReminderAt = buildFollowUpReminderAt(safeDays, new Date(), existingTime);
+    const noteResult = buildProgressNote(
+      `Followed up — check back in ${safeDays}d`,
+      currentDate,
+      Date.now(),
+      task.progressNotes
+    );
+
+    try {
+      const updates = {
+        reminderAt: nextReminderAt,
+        lastActionAt: Date.now(),
+      };
+      if (noteResult.ok) {
+        updates.progressNotes = arrayUnion(noteResult.value);
+      }
+      await updateDoc(doc(db, 'tasks', task.id), updates);
+      triggerHaptic('light');
+      if (isAndroidWidgetAvailable() && notificationPermission === 'default') {
+        requestNotificationPermission();
+      }
+      showToast(`Follow-up set for ${formatReminderLabel(nextReminderAt)}`);
+    } catch (err) {
+      console.error('Failed to schedule work follow-up:', err);
+      showToast("Couldn't schedule follow-up. Check your connection.", { type: 'error' });
     }
   };
 
@@ -3082,6 +3118,7 @@ export default function TaskBoard({ user }) {
                       activeFocusTaskId={activeFocusTask?.id || null}
                       onTouchTask={handleTouchTask}
                       onAddWorkNote={handleAddWorkNote}
+                      onWorkFollowUp={handleWorkFollowUp}
                       onUploadTaskPdf={handleUploadTaskPdf}
                       onDownloadTaskPdf={handleDownloadTaskPdf}
                       onDeleteTaskPdf={handleDeleteTaskPdf}
@@ -3293,6 +3330,7 @@ export default function TaskBoard({ user }) {
                       activeFocusTaskId={activeFocusTask?.id || null}
                       onTouchTask={handleTouchTask}
                       onAddWorkNote={handleAddWorkNote}
+                      onWorkFollowUp={handleWorkFollowUp}
                       onUploadTaskPdf={handleUploadTaskPdf}
                       onDownloadTaskPdf={handleDownloadTaskPdf}
                       onDeleteTaskPdf={handleDeleteTaskPdf}

@@ -136,7 +136,7 @@ export default function MorningBriefingModal({
                 <p className="text-xs text-ink-faint m-0">All work tasks clear.</p>
               ) : (
                 <div className="space-y-1">
-                  {(briefing.overdueWork.length > 0 || briefing.dueTodayWork.length > 0) && (
+                  {(briefing.overdueWork.length > 0 || briefing.dueTodayWork.length > 0 || (briefing.staleWork?.length || 0) > 0) && (
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {briefing.overdueWork.length > 0 && (
                         <span className="rounded-md bg-coral-soft px-1.5 py-0.5 text-[10.5px] font-bold text-coral">
@@ -148,11 +148,22 @@ export default function MorningBriefingModal({
                           {briefing.dueTodayWork.length} due today
                         </span>
                       )}
+                      {(briefing.staleWork?.length || 0) > 0 && (
+                        <span className="rounded-md bg-coral-soft/80 border border-coral/25 px-1.5 py-0.5 text-[10.5px] font-bold text-coral">
+                          {briefing.staleWork.length} stale (7d+)
+                        </span>
+                      )}
                     </div>
                   )}
-                  <p className="text-xs text-ink-soft m-0 truncate">
-                    Top: {briefing.workTasks[0]?.content}
-                  </p>
+                  {briefing.staleWork?.length > 0 ? (
+                    <p className="text-xs text-coral m-0 truncate font-medium">
+                      Needs nudge ({briefing.staleWork[0].daysSinceAction}d): {briefing.staleWork[0].task?.content}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-ink-soft m-0 truncate">
+                      Top: {briefing.workTasks[0]?.content}
+                    </p>
+                  )}
                 </div>
               )}
             </button>

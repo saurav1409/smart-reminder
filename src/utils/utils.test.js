@@ -13,11 +13,13 @@ import {
 import { EXCEL_JSON_FIELDS, fromExcelRow, remapImportedCollections, toExcelRow } from './excelSerialization.js';
 import {
   appendDatedRemark,
+  buildFollowUpReminderAt,
   buildProgressNote,
   buildSnoozeDateTime,
   formatReminderLabel,
   getDaysSinceLastAction,
   getDueDateStatus,
+  getStaleWorkTasks,
   isTaskReminderDue,
   MAX_PROGRESS_NOTE_LENGTH,
   MAX_REMARKS_LENGTH,
@@ -2069,5 +2071,76 @@ test('Book watchlist helpers and Gemini taste export format completed items with
   assert.match(md, /## Already on My Bookshelf/);
   assert.match(md, /- Dune by Frank Herbert/);
 });
+
+test('buildFollowUpReminderAt schedules N days out and preserves or defaults time', () => {
+  const now = new Date(2026, 11, 18, 14, 30, 0); // Dec 18, 2026
+  assert.equal(buildFollowUpReminderAt(3, now), '2026-12-21T10:00');
+  assert.equal(buildFollowUpReminderAt(7, now, '15:45'), '2026-12-25T15:45');
+  assert.equal(buildFollowUpReminderAt(0, now, 'bad'), '2026-12-19T10:00');
+});
+
+test('getStaleWorkTasks flags stale High-priority or due-soon Work tasks', () => {
+  const todayKey = '2026-12-18';
+  const tenDaysAgoMs = new Date(2026, 11, 8, 9, 0, 0).getTime();
+  const twoDaysAgoMs = new Date(2026, 11, 16, 9, 0, 0).getTime();
+
+  const tasks = [
+    {
+      id: 'w1',
+      column: 'work',
+      content: 'High priority stale file',
+      priority: 'High',
+      lastActionAt: tenDaysAgoMs,
+    },
+    {
+      id: 'w2',
+      column: 'work',
+      content: 'Due soon stale file',
+      priority: 'Normal',
+      dueDate: '2026-12-20',
+      lastActionAt: tenDaysAgoMs,
+    },
+    {
+      id: 'w3',
+      column: 'work',
+      content: 'High priority recent file',
+      priority: 'High',
+      lastActionAt: twoDaysAgoMs,
+    },
+    {
+      id: 'w4',
+      column: 'work',
+      content: 'Normal no-due-date old file',
+      priority: 'Normal',
+      lastActionAt: tenDaysAgoMs,
+    },
+    {
+      id: 'w5',
+      column: 'work',
+      content: 'High priority with recent subtask action',
+      priority: 'High',
+      lastActionAt: tenDaysAgoMs,
+    },
+    {
+      id: 'sub1',
+      parentId: 'w5',
+      column: 'work',
+      content: 'Subtask touched recently',
+      lastActionAt: twoDaysAgoMs,
+    },
+  ];
+
+  const stale = getStaleWorkTasks(
+    tasks.filter((t) => !t.parentId && t.column === 'work'),
+    tasks,
+    todayKey
+  );
+  assert.deepEqual(
+    stale.map((item) => item.task.id),
+    ['w2', 'w1']
+  );
+  assert.equal(stale[0].daysSinceAction, 10);
+});
+
 
 

@@ -4,6 +4,7 @@ import {
   localDayDiff,
   parseLocalDate,
   parseLocalDateTime,
+  shiftLocalDate,
 } from './dateUtils.js';
 
 /**
@@ -40,6 +41,54 @@ export function getLastActionTimestamp(task, subtasks = []) {
 export function getDaysSinceLastAction(task, subtasks = [], now = new Date()) {
   const lastMs = getLastActionTimestamp(task, subtasks);
   return localDayDiff(lastMs, now);
+}
+
+/**
+ * Finds Work tasks that are High priority or due soon/overdue and have had no
+ * recorded action/progress note for at least `staleDays` local calendar days.
+ */
+export function getStaleWorkTasks(
+  workTasks = [],
+  allTasks = [],
+  todayKey = formatLocalDate(new Date()),
+  staleDays = 7
+) {
+  const dueSoonCutoff = shiftLocalDate(todayKey, 3);
+  const refDate = parseLocalDate(todayKey) || new Date();
+  const subtasksByParent = new Map();
+
+  for (const item of allTasks) {
+    if (!item || !item.parentId || item.isDeleted) continue;
+    const list = subtasksByParent.get(item.parentId) || [];
+    list.push(item);
+    subtasksByParent.set(item.parentId, list);
+  }
+
+  return workTasks
+    .map((task) => {
+      const isHigh = task?.priority === 'High';
+      const isDueSoonOrOverdue = Boolean(task?.dueDate && task.dueDate <= dueSoonCutoff);
+      if (!isHigh && !isDueSoonOrOverdue) return null;
+
+      const subs = subtasksByParent.get(task.id) || [];
+      const daysSinceAction = getDaysSinceLastAction(task, subs, refDate);
+      if (daysSinceAction === null || daysSinceAction < staleDays) return null;
+
+      return {
+        task,
+        daysSinceAction,
+        isHigh,
+        isDueSoonOrOverdue,
+        isOverdue: Boolean(task?.dueDate && task.dueDate < todayKey),
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => {
+      if (a.isOverdue !== b.isOverdue) return a.isOverdue ? -1 : 1;
+      if (a.isDueSoonOrOverdue !== b.isDueSoonOrOverdue) return a.isDueSoonOrOverdue ? -1 : 1;
+      if (a.isHigh !== b.isHigh) return a.isHigh ? -1 : 1;
+      return b.daysSinceAction - a.daysSinceAction;
+    });
 }
 
 export const WORK_SORT_OPTIONS = {
@@ -291,6 +340,23 @@ export function buildTomorrowMorningDateTime(hour = 9, now = new Date()) {
   const target = new Date(now);
   target.setDate(target.getDate() + 1);
   target.setHours(hour, 0, 0, 0);
+  return formatLocalDateTime(target);
+}
+
+/**
+ * Computes a follow-up local datetime string `YYYY-MM-DDTHH:MM` N days from `now`.
+ * Preserves a valid `HH:MM` time when provided (e.g. from an existing reminder),
+ * otherwise defaults to 10:00.
+ */
+export function buildFollowUpReminderAt(days = 3, now = new Date(), preferredTime = '10:00') {
+  const rawDays = Number(days);
+  const safeDays = Number.isFinite(rawDays) ? Math.max(1, Math.round(rawDays)) : 3;
+  const target = new Date(now);
+  target.setDate(target.getDate() + safeDays);
+  const match = typeof preferredTime === 'string' ? /^([01]\d|2[0-3]):([0-5]\d)$/.exec(preferredTime.trim()) : null;
+  const hour = match ? Number(match[1]) : 10;
+  const minute = match ? Number(match[2]) : 0;
+  target.setHours(hour, minute, 0, 0);
   return formatLocalDateTime(target);
 }
 

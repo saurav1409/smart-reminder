@@ -75,6 +75,7 @@ export default function TaskList({
   activeFocusTaskId = null,
   onTouchTask,
   onAddWorkNote,
+  onWorkFollowUp,
   onUploadTaskPdf,
   onDownloadTaskPdf,
   onDeleteTaskPdf,
@@ -712,6 +713,37 @@ export default function TaskList({
                         >
                           <span>+ Note</span>
                         </button>
+                      )}
+                      {showWorkAge && onWorkFollowUp && (
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full border border-teal/30 bg-teal-soft/55 px-2 py-0.5 text-[11px] font-semibold text-teal-dark"
+                          title="Log follow-up today & set reminder"
+                        >
+                          <span>🔔</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onWorkFollowUp(task, 3);
+                            }}
+                            className="rounded px-1 hover:bg-teal hover:text-white transition active:scale-95 cursor-pointer"
+                            aria-label={`Follow up in 3 days for ${task.content}`}
+                          >
+                            3d
+                          </button>
+                          <span className="opacity-40">/</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onWorkFollowUp(task, 7);
+                            }}
+                            className="rounded px-1 hover:bg-teal hover:text-white transition active:scale-95 cursor-pointer"
+                            aria-label={`Follow up in 7 days for ${task.content}`}
+                          >
+                            7d
+                          </button>
+                        </span>
                       )}
                       {showWorkAge && onUploadTaskPdf && (
                         <button

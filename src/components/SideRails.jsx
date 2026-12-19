@@ -113,7 +113,7 @@ export default function SideRails({
 
       {/* Right column: Dayboard vertical branding next to main column + inspiring quote on the rightmost */}
       <div
-        className="dashboard-right side-rail-motion hidden xl:flex sticky top-0 h-screen items-center justify-start gap-4 pointer-events-none"
+        className="dashboard-right side-rail-motion hidden xl:flex sticky top-0 h-screen items-center justify-start gap-3 pointer-events-none"
         style={railStyle}
       >
         <div className="group/brand pointer-events-auto flex-none flex flex-col items-center gap-3">
@@ -139,10 +139,17 @@ export default function SideRails({
         </div>
 
         <div className="flex-1 min-w-0 flex items-center justify-center group cursor-default">
-          <div className="dashboard-quote pointer-events-auto transition-all duration-500 ease-out opacity-20 group-hover:opacity-100 rotate-[-6deg] group-hover:rotate-0 scale-105 group-hover:scale-100 text-center px-2">
+          <div className="dashboard-quote pointer-events-auto transition-all duration-500 ease-out opacity-20 group-hover:opacity-100 rotate-[-6deg] group-hover:rotate-0 scale-105 group-hover:scale-100 text-center px-1">
             <p
-              className="font-sans font-black uppercase italic text-violet leading-[1.06] tracking-tight break-words"
-              style={{ fontSize: 'clamp(1.4rem, 1.9vw, 2.15rem)', textShadow: '2px 2px 0 rgba(108,92,231,0.15)' }}
+              className="font-sans font-black uppercase italic text-violet leading-[1.08] tracking-tight break-normal"
+              style={{
+                fontSize: 'clamp(1.15rem, 1.45vw, 1.85rem)',
+                textShadow: '2px 2px 0 rgba(108,92,231,0.15)',
+                overflowWrap: 'normal',
+                wordBreak: 'normal',
+                hyphens: 'none',
+                textWrap: 'balance',
+              }}
             >
               "{dailyQuote.quote}"
             </p>

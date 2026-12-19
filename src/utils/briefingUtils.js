@@ -1,6 +1,7 @@
 import { isTaskScheduledOnDate } from '../recurrence';
 import { formatLocalDate, parseLocalDate, shiftLocalDate } from './dateUtils';
 import { getDosesForDate } from '../medicineUtils';
+import { getStaleWorkTasks } from './taskReminderUtils';
 import {
   getShowNotices,
   isArchivedWatchItem,
@@ -98,6 +99,7 @@ export const computeMorningBriefing = ({
   const workTasks = rootTasks.filter((t) => t.column === 'work');
   const overdueWork = workTasks.filter((t) => t.dueDate && t.dueDate < todayKey);
   const dueTodayWork = workTasks.filter((t) => t.dueDate === todayKey);
+  const staleWork = getStaleWorkTasks(workTasks, tasks, todayKey);
 
   const workoutTasks = rootTasks.filter(
     (t) => t.column === 'workout' && !isCompletedOnDate(t, todayKey)
@@ -132,6 +134,7 @@ export const computeMorningBriefing = ({
     workTasks,
     overdueWork,
     dueTodayWork,
+    staleWork,
     workoutCount: scheduledExercises.length + workoutTasks.length,
     scheduledExercises,
     workoutTasks,

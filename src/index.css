@@ -214,7 +214,7 @@
 
 @media (min-width: 1280px) {
   .dashboard-grid {
-    grid-template-columns: minmax(268px, 296px) minmax(0, 1fr) minmax(244px, 300px);
+    grid-template-columns: minmax(268px, 296px) minmax(0, 1fr) minmax(268px, 340px);
     column-gap: 1.5rem;
   }
 
@@ -241,7 +241,7 @@
 
   .dashboard-quote {
     width: 100%;
-    max-width: 240px;
+    max-width: 100%;
     margin-inline: auto;
   }
 }
