@@ -13,7 +13,9 @@ import {
 import {
   calculatePlateBreakdown,
   evaluateLiveSetProgress,
+  formatDurationClock,
   getNextOverloadSuggestion,
+  getSetDurationsSec,
 } from '../utils/workoutUtils';
 
 const REST_PRESETS_SEC = [60, 90, 120, 180];
@@ -37,18 +39,35 @@ export const loadWorkoutDraft = (taskId, dateStr) => {
       reps: s?.reps ?? '',
       done: Boolean(s?.done),
       warmup: Boolean(s?.warmup),
+      ...(s?.done && Number.isFinite(s?.doneAt) ? { doneAt: s.doneAt } : {}),
     }));
   } catch {
     return null;
   }
 };
 
-export const saveWorkoutDraft = (taskId, dateStr, sets) => {
+/** When the in-progress log for this exercise/day was first opened (ms), if a draft has it. */
+export const getWorkoutDraftStartedAt = (taskId, dateStr) => {
+  if (!taskId) return null;
+  try {
+    const raw = localStorage.getItem(getWorkoutDraftKey(taskId, dateStr));
+    const startedAt = raw ? JSON.parse(raw)?.startedAt : null;
+    return Number.isFinite(startedAt) && startedAt > 0 ? startedAt : null;
+  } catch {
+    return null;
+  }
+};
+
+export const saveWorkoutDraft = (taskId, dateStr, sets, startedAt = null) => {
   if (!taskId || !Array.isArray(sets)) return;
   try {
     localStorage.setItem(
       getWorkoutDraftKey(taskId, dateStr),
-      JSON.stringify({ updatedAt: Date.now(), sets })
+      JSON.stringify({
+        updatedAt: Date.now(),
+        sets,
+        ...(Number.isFinite(startedAt) && startedAt > 0 ? { startedAt } : {}),
+      })
     );
   } catch {
     // Ignore storage write failures
@@ -675,6 +694,7 @@ export function WorkoutLogModal({
   draftRestored = false,
   workoutSets,
   setWorkoutSets,
+  startedAt = null,
   onSubmit,
   onSaveAndNext = null,
   onDeleteLog,
@@ -863,9 +883,23 @@ export function WorkoutLogModal({
       (s) => s?.done || s?.warmup || String(s?.reps ?? '').trim() !== '' || String(s?.weight ?? '').trim() !== ''
     );
     if (hasMeaningfulInput) {
-      saveWorkoutDraft(task.id, logDate, workoutSets);
+      saveWorkoutDraft(task.id, logDate, workoutSets, startedAt);
     }
-  }, [task, logDate, isEditing, workoutSets]);
+  }, [task, logDate, isEditing, workoutSets, startedAt]);
+
+  // Live "time since start" clock and per-set times for today's workout.
+  const isTimed = !isEditing && Number.isFinite(startedAt) && startedAt > 0;
+  const [clockMs, setClockMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!isTimed || !task) return undefined;
+    setClockMs(Date.now());
+    const id = window.setInterval(() => setClockMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isTimed, task]);
+  const setDurations = useMemo(
+    () => (isTimed ? getSetDurationsSec(workoutSets, startedAt) : []),
+    [isTimed, workoutSets, startedAt]
+  );
 
   const handleAddSet = () => {
     triggerHaptic('light');
@@ -930,8 +964,14 @@ export function WorkoutLogModal({
     const wasDone = Boolean(workoutSets[sIdx]?.done);
     const nextDone = !wasDone;
     triggerHaptic(nextDone ? 'success' : 'light');
+    const tickedAt = Date.now();
     setWorkoutSets((prev) =>
-      prev.map((item, idx) => (idx === sIdx ? { ...item, done: nextDone } : item))
+      prev.map((item, idx) => {
+        if (idx !== sIdx) return item;
+        if (nextDone) return { ...item, done: true, doneAt: tickedAt };
+        const { doneAt: _dropped, ...rest } = item;
+        return { ...rest, done: false };
+      })
     );
     if (nextDone && restCuePrefsRef.current.autoStartRest) {
       startRestTimer(restCuePrefsRef.current.defaultRestSec || 90);
@@ -1522,6 +1562,14 @@ export function WorkoutLogModal({
                   </button>
                 </div>
 
+                {isTimed && isDone && setDurations[sIdx] != null && (
+                  <span
+                    className="flex-none font-mono text-[10.5px] font-semibold text-emerald-700"
+                    title="Time for this set (since the previous set, including rest)"
+                  >
+                    ⏱ {formatDurationClock(setDurations[sIdx])}
+                  </span>
+                )}
                 {!isEditing && (
                   <button
                     type="button"
@@ -1552,6 +1600,7 @@ export function WorkoutLogModal({
             + Add another set
           </button>
           <span className="font-mono text-[11px] text-ink-faint">
+            {isTimed ? `⏱ ${formatDurationClock((clockMs - startedAt) / 1000)} · ` : ''}
             {!isEditing && liveProgress.completedSetsCount > 0
               ? `${liveProgress.completedSetsCount}/${liveProgress.totalSetsCount} ✓ · `
               : ''}

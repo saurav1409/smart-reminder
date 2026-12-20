@@ -44,6 +44,7 @@ import {
   HabitHistoryModal,
   HabitLogModal,
   loadWorkoutDraft,
+  getWorkoutDraftStartedAt,
   WorkoutAnalysisModal,
   WorkoutLogModal,
 } from './components/WorkoutModals';
@@ -115,10 +116,12 @@ import {
   buildProgressNote,
   buildSnoozeDateTime,
   arrangeWorkTasks,
+  buildWorkBriefing,
   formatReminderLabel,
   normalizeWaitingOn,
   sortWorkTasks,
   WAITING_CHECK_TIME,
+  WORK_BRIEFING_DISMISS_KEY,
   WORK_SORT_OPTIONS,
 } from './utils/taskReminderUtils';
 import {
@@ -146,14 +149,21 @@ import {
 } from './utils/swReminderBridge';
 import {
   buildMinimumWorkoutLog,
+  buildTimedWorkoutLog,
+  buildWeeklyWorkoutRecap,
   computeWorkoutAnalysis,
   getDaysSinceLastWorkout,
   getLastExerciseLog,
   getWorkoutLogs,
   getWorkoutStreak,
+  isRecapDay,
+  keepLogTiming,
   MINIMUM_WORKOUT_TITLE,
+  WORKOUT_RECAP_DISMISS_KEY,
 } from './utils/workoutUtils';
 import WorkoutPushCard from './components/WorkoutPushCard';
+import WorkBriefingCard from './components/WorkBriefingCard';
+import WeeklyWorkoutRecap from './components/WeeklyWorkoutRecap';
 import { useWorkoutNudges } from './hooks/useWorkoutNudges';
 import { getSolarSkyState, loadSkyPreferences, saveSkyPreferences } from './utils/skyUtils';
 import {
@@ -210,6 +220,22 @@ const ALL_TASKS_CATEGORY_FILTERS = [
 // Keep in sync with `.task-completing` duration in animations.css.
 const TASK_COMPLETE_ANIMATION_MS = 360;
 const WORK_SORT_STORAGE_KEY = 'dayboard_work_sort_v1';
+
+const readStoredString = (key) => {
+  try {
+    return localStorage.getItem(key) || '';
+  } catch {
+    return '';
+  }
+};
+
+const writeStoredString = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota errors
+  }
+};
 
 const loadWorkSortPreference = () => {
   try {
@@ -297,6 +323,8 @@ export default function TaskBoard({ user }) {
   const [workoutLogDate, setWorkoutLogDate] = useState(null);
   const [editingWorkoutLogIndex, setEditingWorkoutLogIndex] = useState(null);
   const [workoutSets, setWorkoutSets] = useState([{ weight: '', reps: '', done: false, warmup: false }]);
+  // When the current exercise log was opened (today's new logs only); used to time the workout.
+  const [workoutStartedAt, setWorkoutStartedAt] = useState(null);
   const [workoutDraftRestored, setWorkoutDraftRestored] = useState(false);
   const [habitLogTask, setHabitLogTask] = useState(null);
   const [habitLogDate, setHabitLogDate] = useState(() => formatLocalDate(new Date()));
@@ -645,6 +673,34 @@ export default function TaskBoard({ user }) {
   }, [activeTab, taskSearchQuery, activeTabTasks, currentDate, medicineNow]);
 
   const workoutStreak = useMemo(() => getWorkoutStreak(tasks, currentDate), [tasks, currentDate]);
+
+  // Morning work briefing (Today + Work tabs) until dismissed for the day.
+  const [workBriefingDismissedOn, setWorkBriefingDismissedOn] = useState(() =>
+    readStoredString(WORK_BRIEFING_DISMISS_KEY)
+  );
+  const workBriefing = useMemo(() => buildWorkBriefing(tasks, currentDate), [tasks, currentDate]);
+  const showWorkBriefing =
+    !taskSearchQuery.trim() && workBriefingDismissedOn !== currentDate && workBriefing.total > 0;
+  const dismissWorkBriefing = () => {
+    setWorkBriefingDismissedOn(currentDate);
+    writeStoredString(WORK_BRIEFING_DISMISS_KEY, currentDate);
+  };
+
+  // Sunday workout recap (Today + Workout tabs) until dismissed for that week.
+  const [workoutRecapDismissedWeek, setWorkoutRecapDismissedWeek] = useState(() =>
+    readStoredString(WORKOUT_RECAP_DISMISS_KEY)
+  );
+  const workoutRecap = useMemo(
+    () => (isRecapDay(currentDate) ? buildWeeklyWorkoutRecap(tasks, currentDate) : null),
+    [tasks, currentDate]
+  );
+  const showWorkoutRecap =
+    Boolean(workoutRecap) && workoutRecapDismissedWeek !== workoutRecap.weekStart;
+  const dismissWorkoutRecap = () => {
+    if (!workoutRecap) return;
+    setWorkoutRecapDismissedWeek(workoutRecap.weekStart);
+    writeStoredString(WORKOUT_RECAP_DISMISS_KEY, workoutRecap.weekStart);
+  };
 
   const isWorkCustomView =
     activeTab === 'work' &&
@@ -1507,6 +1563,7 @@ export default function TaskBoard({ user }) {
     setEditingWorkoutLogIndex(null);
     setWorkoutDraftRestored(false);
     setWorkoutSets([{ weight: '', reps: '', done: false, warmup: false }]);
+    setWorkoutStartedAt(null);
   };
 
   const openWorkoutLogForTask = (task, dateStr) => {
@@ -1516,6 +1573,14 @@ export default function TaskBoard({ user }) {
     setWorkoutLogTask(task);
     setWorkoutLogDate(targetDate);
     setEditingWorkoutLogIndex(null);
+    // Only live workouts (today) are timed; logs added for past days have no timing.
+    // Reopening keeps the original start only if a set was already ticked (not just a peek).
+    const draftStartedAt = savedDraft?.some((set) => set.done)
+      ? getWorkoutDraftStartedAt(task.id, targetDate)
+      : null;
+    setWorkoutStartedAt(
+      targetDate === formatLocalDate(new Date()) ? draftStartedAt || Date.now() : null
+    );
     if (savedDraft?.length) {
       setWorkoutDraftRestored(true);
       setWorkoutSets(savedDraft);
@@ -1547,6 +1612,7 @@ export default function TaskBoard({ user }) {
     setWorkoutLogDate(log?.date || currentDate);
     setEditingWorkoutLogIndex(logIndex);
     setWorkoutDraftRestored(false);
+    setWorkoutStartedAt(null);
     const initialSets =
       Array.isArray(log?.setsData) && log.setsData.length > 0
         ? log.setsData.map((s) => ({
@@ -1595,15 +1661,7 @@ export default function TaskBoard({ user }) {
     if (e?.preventDefault) e.preventDefault();
     if (!workoutLogTask) return;
 
-    const sanitizedSets = (workoutSets || [])
-      .slice(0, 50)
-      .map((s) => ({
-        weight: s?.weight ?? '',
-        reps: s?.reps ?? '',
-        ...(s?.warmup ? { warmup: true } : {}),
-      }));
-
-    const hasValidReps = sanitizedSets.some((s) => Number(s.reps) > 0);
+    const hasValidReps = (workoutSets || []).slice(0, 50).some((s) => Number(s?.reps) > 0);
     if (!hasValidReps) {
       showToast('Enter reps for at least one set before saving.', { type: 'error' });
       return;
@@ -1611,11 +1669,19 @@ export default function TaskBoard({ user }) {
 
     const todayStr = formatLocalDate(new Date());
     const targetDateStr = workoutLogDate || todayStr;
-    const updatedLog = { date: targetDateStr, setsData: sanitizedSets };
     const existingWorkoutLogs = [...getWorkoutLogs(workoutLogTask)];
     const completedTaskId = workoutLogTask.id;
+    const isEditingLog = editingWorkoutLogIndex !== null;
+    // Timed from when this log was opened to now (saving = marking it complete).
+    const builtLog = buildTimedWorkoutLog(targetDateStr, workoutSets, {
+      startedAt: isEditingLog ? null : workoutStartedAt,
+      finishedAt: isEditingLog ? null : Date.now(),
+    });
+    const updatedLog = isEditingLog
+      ? keepLogTiming(existingWorkoutLogs[editingWorkoutLogIndex], builtLog)
+      : builtLog;
 
-    if (editingWorkoutLogIndex !== null) {
+    if (isEditingLog) {
       existingWorkoutLogs[editingWorkoutLogIndex] = updatedLog;
       const latestMetrics = existingWorkoutLogs.reduce((latest, entry) =>
         (entry.date || '') >= (latest.date || '') ? entry : latest
@@ -3101,6 +3167,21 @@ export default function TaskBoard({ user }) {
                           />
                         </>
                       )}
+                      {(activeTab === 'today' || activeTab === 'work') && showWorkBriefing && (
+                        <WorkBriefingCard
+                          briefing={workBriefing}
+                          onOpenTask={(t) => {
+                            setTaskToEdit(t);
+                            setIsModalOpen(true);
+                          }}
+                          onGotReply={handleWaitingGotReply}
+                          onDismiss={dismissWorkBriefing}
+                          onShowWork={activeTab === 'today' ? () => setActiveTab('work') : undefined}
+                        />
+                      )}
+                      {(activeTab === 'today' || activeTab === 'workout') && showWorkoutRecap && (
+                        <WeeklyWorkoutRecap recap={workoutRecap} onDismiss={dismissWorkoutRecap} />
+                      )}
                       {(activeTab === 'today' || activeTab === 'workout') && (
                         <WorkoutPushCard
                           streak={workoutStreak}
@@ -3591,6 +3672,7 @@ export default function TaskBoard({ user }) {
           draftRestored={workoutDraftRestored}
           workoutSets={workoutSets}
           setWorkoutSets={setWorkoutSets}
+          startedAt={workoutStartedAt}
           onSubmit={saveWorkoutLogAndComplete}
           onSaveAndNext={(e, nextTask) => saveWorkoutLogAndComplete(e, { nextTask })}
           onDeleteLog={handleDeleteWorkoutLog}

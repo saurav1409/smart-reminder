@@ -2258,3 +2258,211 @@ test('buildSwReminderPayload includes today\'s workout nudges and waiting-reply 
   assert.equal(payload.workoutNudges[0].date, '2026-12-19');
   assert.equal(payload.workoutNudges[0].time, '19:50');
 });
+
+// ---------------------------------------------------------------------------
+// Morning work briefing + Sunday workout recap
+// ---------------------------------------------------------------------------
+import { buildWorkBriefing } from './taskReminderUtils.js';
+import { buildWeeklyWorkoutRecap, getWeekStartMonday, isRecapDay } from './workoutUtils.js';
+
+test('buildWorkBriefing lists due today, replies to check and overdue without duplicates', () => {
+  const today = '2026-12-21';
+  const tasks = [
+    { id: 'old', column: 'work', dueDate: '2026-12-15' },
+    { id: 'late', column: 'work', dueDate: '2026-12-20' },
+    { id: 'due', column: 'work', dueDate: '2026-12-21' },
+    { id: 'soon', column: 'work', dueDate: '2026-12-23' },
+    { id: 'later', column: 'work', dueDate: '2026-12-30' },
+    { id: 'reply', column: 'work', waitingOn: 'Accounts', reminderAt: '2026-12-21T10:00', dueDate: '2026-12-10' },
+    { id: 'replyOld', column: 'work', waitingOn: 'HR', reminderAt: '2026-12-19T10:00' },
+    { id: 'replyLater', column: 'work', waitingOn: 'IT', reminderAt: '2026-12-23T10:00', dueDate: '2026-12-21' },
+    { id: 'done', column: 'completed', dueDate: '2026-12-15' },
+    { id: 'gone', column: 'work', dueDate: '2026-12-15', isDeleted: true },
+    { id: 'sub', column: 'work', dueDate: '2026-12-15', parentId: 'old' },
+    { id: 'home', column: 'today', dueDate: '2026-12-15' },
+  ];
+  const b = buildWorkBriefing(tasks, today);
+  assert.deepEqual(b.overdue.map((t) => t.id), ['old', 'late']);
+  assert.deepEqual(b.dueToday.map((t) => t.id), ['due']);
+  assert.deepEqual(b.replies.map((t) => t.id), ['replyOld', 'reply']);
+  assert.equal(b.soonCount, 1);
+  assert.equal(b.total, 5);
+  assert.equal(buildWorkBriefing([], today).total, 0);
+});
+
+test('getWeekStartMonday and isRecapDay use a Monday–Sunday week, recap on Sunday', () => {
+  assert.equal(getWeekStartMonday('2026-12-20'), '2026-12-14'); // Sunday
+  assert.equal(getWeekStartMonday('2026-12-14'), '2026-12-14'); // Monday
+  assert.equal(getWeekStartMonday('2026-12-17'), '2026-12-14');
+  assert.equal(isRecapDay('2026-12-20'), true);
+  assert.equal(isRecapDay('2026-12-21'), false);
+  assert.equal(getWeekStartMonday('bad'), null);
+});
+
+test('buildWeeklyWorkoutRecap counts worked/missed days, minutes, sets and last week', () => {
+  const tasks = [
+    {
+      id: 'squats',
+      column: 'workout',
+      workoutLogs: [
+        { date: '2026-12-08', setsData: [{ reps: 10 }] }, // last week
+        { date: '2026-12-10', setsData: [{ reps: 10 }] }, // last week
+        { date: '2026-12-14', setsData: [{ reps: 10 }, { reps: 8 }, { reps: 5, warmup: true }] },
+        { date: '2026-12-16', setsData: [{ reps: 12 }] },
+      ],
+    },
+    {
+      id: 'pushups',
+      column: 'completed',
+      previousColumn: 'workout',
+      workoutLogs: [{ date: '2026-12-16', setsData: [{ reps: 8 }, { reps: 0 }] }],
+    },
+    {
+      id: 'minimum',
+      column: 'completed',
+      previousColumn: 'workout',
+      workoutLogs: [
+        { date: '2026-12-17', setsData: [], quick: true, durationMin: 10 },
+        { date: '2026-12-19', setsData: [], quick: true, durationMin: 10 },
+      ],
+    },
+    { id: 'deleted', isDeleted: true, workoutLogs: [{ date: '2026-12-15', setsData: [{ reps: 5 }] }] },
+  ];
+  const recap = buildWeeklyWorkoutRecap(tasks, '2026-12-20');
+  assert.equal(recap.weekStart, '2026-12-14');
+  assert.equal(recap.weekEnd, '2026-12-20');
+  assert.deepEqual(recap.days.map((d) => d.label), ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+  assert.equal(recap.workedDays, 4);
+  assert.deepEqual(recap.missedDays, ['Tue', 'Fri']); // Sunday (today) is never "missed"
+  assert.equal(recap.loggedToday, false);
+  assert.equal(recap.minutes, 20);
+  assert.equal(recap.untimedDays, 2); // Mon + Wed full sessions
+  assert.equal(recap.sets, 4); // warm-ups and 0-rep sets ignored
+  assert.equal(recap.lastWeekDays, 2);
+  assert.equal(recap.streak.current, 1); // Sat only; Fri missed
+  assert.equal(recap.days[6].isToday, true);
+});
+
+test('buildWeeklyWorkoutRecap ignores future logs and counts a workout done today', () => {
+  const tasks = [
+    {
+      id: 'w',
+      column: 'workout',
+      workoutLogs: [
+        { date: '2026-12-16', setsData: [], quick: true, durationMin: 10 },
+        { date: '2026-12-17', setsData: [{ reps: 10 }] },
+      ],
+    },
+  ];
+  const midweek = buildWeeklyWorkoutRecap(tasks, '2026-12-16');
+  assert.equal(midweek.workedDays, 1);
+  assert.equal(midweek.loggedToday, true);
+  assert.deepEqual(midweek.missedDays, ['Mon', 'Tue']);
+  assert.equal(midweek.sets, 0);
+  assert.equal(midweek.days[3].isFuture, true);
+  assert.equal(buildWeeklyWorkoutRecap(tasks, 'bad'), null);
+});
+
+// ---------------------------------------------------------------------------
+// Automatic workout timing
+// ---------------------------------------------------------------------------
+import {
+  buildTimedWorkoutLog,
+  formatDurationClock,
+  getSetDurationsSec,
+  keepLogTiming,
+  MAX_TIMED_WORKOUT_MINUTES,
+} from './workoutUtils.js';
+
+test('getSetDurationsSec times sets in tick order from the start', () => {
+  const start = 1_000_000;
+  const sets = [
+    { reps: '10', done: true, doneAt: start + 60_000 },
+    { reps: '10', done: true, doneAt: start + 210_000 },
+    { reps: '10', done: false },
+    { reps: '10', done: true, doneAt: start + 150_000 }, // ticked before set 2
+  ];
+  assert.deepEqual(getSetDurationsSec(sets, start), [60, 60, null, 90]);
+  // Without a start, the first ticked set has no time
+  assert.deepEqual(getSetDurationsSec(sets, null), [null, 60, null, 90]);
+});
+
+test('buildTimedWorkoutLog stores start, finish, minutes and per-set times', () => {
+  const start = 5_000_000;
+  const log = buildTimedWorkoutLog(
+    '2026-12-20',
+    [
+      { weight: '', reps: '12', warmup: true, done: true, doneAt: start + 45_000 },
+      { weight: '5', reps: '10', done: true, doneAt: start + 165_000 },
+      { weight: '5', reps: '8', done: false },
+    ],
+    { startedAt: start, finishedAt: start + 10 * 60_000 + 20_000 }
+  );
+  assert.equal(log.date, '2026-12-20');
+  assert.equal(log.startedAt, start);
+  assert.equal(log.finishedAt, start + 620_000);
+  assert.equal(log.durationMin, 10);
+  assert.deepEqual(log.setsData, [
+    { weight: '', reps: '12', warmup: true, doneAt: start + 45_000, durationSec: 45 },
+    { weight: '5', reps: '10', doneAt: start + 165_000, durationSec: 120 },
+    { weight: '5', reps: '8' },
+  ]);
+  assert.equal('done' in log.setsData[0], false);
+});
+
+test('buildTimedWorkoutLog skips timing for back-dated logs and sessions left open too long', () => {
+  const untimed = buildTimedWorkoutLog('2026-12-18', [{ reps: '10', done: false }]);
+  assert.deepEqual(untimed, { date: '2026-12-18', setsData: [{ weight: '', reps: '10' }] });
+
+  const start = 1_000;
+  const tooLong = buildTimedWorkoutLog('2026-12-20', [{ reps: '10' }], {
+    startedAt: start,
+    finishedAt: start + (MAX_TIMED_WORKOUT_MINUTES + 30) * 60_000,
+  });
+  assert.equal(tooLong.durationMin, undefined);
+  assert.equal(tooLong.startedAt, start);
+
+  const quick = buildTimedWorkoutLog('2026-12-20', [{ reps: '10' }], { startedAt: start, finishedAt: start + 20_000 });
+  assert.equal(quick.durationMin, 1);
+});
+
+test('keepLogTiming preserves timing when an old log is edited', () => {
+  const old = {
+    date: '2026-12-20',
+    startedAt: 1,
+    finishedAt: 600_001,
+    durationMin: 10,
+    setsData: [{ reps: '10', doneAt: 60_001, durationSec: 60 }],
+  };
+  const edited = keepLogTiming(old, { date: '2026-12-20', setsData: [{ weight: '', reps: '12' }, { weight: '', reps: '8' }] });
+  assert.equal(edited.durationMin, 10);
+  assert.equal(edited.startedAt, 1);
+  assert.deepEqual(edited.setsData, [
+    { weight: '', reps: '12', doneAt: 60_001, durationSec: 60 },
+    { weight: '', reps: '8' },
+  ]);
+});
+
+test('formatDurationClock formats m:ss and h:mm:ss', () => {
+  assert.equal(formatDurationClock(45), '0:45');
+  assert.equal(formatDurationClock(725), '12:05');
+  assert.equal(formatDurationClock(3750), '1:02:30');
+  assert.equal(formatDurationClock(-1), '');
+});
+
+test('weekly recap adds up timed sessions and counts untimed days separately', () => {
+  const tasks = [
+    {
+      id: 'a',
+      column: 'workout',
+      workoutLogs: [
+        { date: '2026-12-15', setsData: [{ reps: '10' }], startedAt: 1, finishedAt: 2, durationMin: 25 },
+        { date: '2026-12-16', setsData: [{ reps: '10' }] },
+        { date: '2026-12-17', setsData: [], quick: true, durationMin: 10 },
+      ],
+    },
+  ];
+  const recap = buildWeeklyWorkoutRecap(tasks, '2026-12-20');
+  assert.equal(recap.minutes, 35);
+  assert.equal(recap.untimedDays, 1);
+});

@@ -136,7 +136,7 @@ export default function MorningBriefingModal({
                 <p className="text-xs text-ink-faint m-0">All work tasks clear.</p>
               ) : (
                 <div className="space-y-1">
-                  {(briefing.overdueWork.length > 0 || briefing.dueTodayWork.length > 0 || (briefing.staleWork?.length || 0) > 0) && (
+                  {(briefing.overdueWork.length > 0 || briefing.dueTodayWork.length > 0 || (briefing.staleWork?.length || 0) > 0 || (briefing.replyChecks?.length || 0) > 0) && (
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {briefing.overdueWork.length > 0 && (
                         <span className="rounded-md bg-coral-soft px-1.5 py-0.5 text-[10.5px] font-bold text-coral">
@@ -146,6 +146,11 @@ export default function MorningBriefingModal({
                       {briefing.dueTodayWork.length > 0 && (
                         <span className="rounded-md bg-amber-soft px-1.5 py-0.5 text-[10.5px] font-bold text-amber-dark">
                           {briefing.dueTodayWork.length} due today
+                        </span>
+                      )}
+                      {(briefing.replyChecks?.length || 0) > 0 && (
+                        <span className="rounded-md bg-teal-soft px-1.5 py-0.5 text-[10.5px] font-bold text-teal-dark">
+                          {briefing.replyChecks.length} {briefing.replyChecks.length === 1 ? 'reply' : 'replies'} to check
                         </span>
                       )}
                       {(briefing.staleWork?.length || 0) > 0 && (

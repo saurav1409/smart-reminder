@@ -478,3 +478,46 @@ export function getTaskReminderText(task, now = new Date()) {
       : `Scheduled for ${formatReminderLabel(task?.reminderAt, now)}`,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Morning work briefing (card at the top of the Work / Today tabs)
+// ---------------------------------------------------------------------------
+
+export const WORK_BRIEFING_DISMISS_KEY = 'dayboard_work_briefing_dismissed_v1';
+
+/**
+ * What needs attention at the desk today, from open root Work tasks:
+ * - replies: waiting-on-reply tasks whose check-back date is today or earlier
+ * - overdue: deadline passed (oldest first)
+ * - dueToday: deadline is today
+ * - soonCount: due in the next 1-3 days (shown as a footnote only)
+ * A waiting task appears only under replies, so nothing is listed twice.
+ */
+export function buildWorkBriefing(tasks = [], todayStr = formatLocalDate(new Date())) {
+  const replies = [];
+  const overdue = [];
+  const dueToday = [];
+  let soonCount = 0;
+  tasks.forEach((task) => {
+    if (!task || task.isDeleted || task.parentId || task.column !== 'work') return;
+    if (isWaitingOnReply(task)) {
+      const checkDate = typeof task.reminderAt === 'string' ? task.reminderAt.slice(0, 10) : '';
+      if (checkDate && checkDate <= todayStr) replies.push(task);
+      return;
+    }
+    const urgency = getWorkUrgency(task, todayStr);
+    if (urgency === 'overdue') overdue.push(task);
+    else if (urgency === 'today') dueToday.push(task);
+    else if (urgency === 'soon') soonCount += 1;
+  });
+  overdue.sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+  replies.sort((a, b) => String(a.reminderAt).localeCompare(String(b.reminderAt)));
+  return {
+    todayStr,
+    replies,
+    overdue,
+    dueToday,
+    soonCount,
+    total: replies.length + overdue.length + dueToday.length,
+  };
+}

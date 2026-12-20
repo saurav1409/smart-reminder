@@ -609,3 +609,180 @@ export const buildMinimumWorkoutLog = (dateStr) => ({
   quick: true,
   durationMin: MINIMUM_WORKOUT_MINUTES,
 });
+
+// ---------------------------------------------------------------------------
+// Weekly workout recap (shown on Sundays)
+// ---------------------------------------------------------------------------
+
+export const WORKOUT_RECAP_DISMISS_KEY = 'dayboard_workout_recap_dismissed_v1';
+const RECAP_DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/** Monday (`YYYY-MM-DD`) of the Monday–Sunday week containing `dateStr`. */
+export function getWeekStartMonday(dateStr) {
+  const d = parseLocalDate(dateStr);
+  if (!d) return null;
+  const offset = (d.getDay() + 6) % 7; // Mon=0 … Sun=6
+  d.setDate(d.getDate() - offset);
+  return formatLocalDate(d);
+}
+
+export const isRecapDay = (dateStr) => parseLocalDate(dateStr)?.getDay() === 0;
+
+/**
+ * Recap of the Monday–Sunday week containing `todayStr`:
+ * - days: one entry per weekday with logged / isToday / isFuture
+ * - workedDays / missedDays: past days (before today) without a log count as missed;
+ *   today is never "missed" because the evening workout may still happen
+ * - minutes: sum of durationMin (timed sessions and the 10-min minimum); days with
+ *   logs that have no duration (older or back-dated logs) are counted in `untimedDays`
+ * - streak: current/longest from getWorkoutStreak; lastWeekDays for comparison
+ */
+export function buildWeeklyWorkoutRecap(tasks = [], todayStr = formatLocalDate(new Date())) {
+  const weekStart = getWeekStartMonday(todayStr);
+  if (!weekStart) return null;
+  const weekDates = RECAP_DAY_LABELS.map((_, i) => shiftLocalDateKey(weekStart, i));
+  const inWeek = new Set(weekDates);
+  const logDates = getWorkoutLogDates(tasks);
+
+  let minutes = 0;
+  let sets = 0;
+  const untimedDates = new Set();
+  tasks.forEach((task) => {
+    if (!task || task.isDeleted) return;
+    getWorkoutLogs(task).forEach((log) => {
+      if (!log || !inWeek.has(log.date) || log.date > todayStr) return;
+      const duration = Number(log.durationMin);
+      if (Number.isFinite(duration) && duration > 0) {
+        minutes += duration;
+      } else {
+        untimedDates.add(log.date);
+      }
+      (Array.isArray(log.setsData) ? log.setsData : []).forEach((s) => {
+        if (!s?.warmup && Number(s?.reps) > 0) sets += 1;
+      });
+    });
+  });
+
+  const days = weekDates.map((dateStr, i) => ({
+    dateStr,
+    label: RECAP_DAY_LABELS[i],
+    logged: logDates.has(dateStr),
+    isToday: dateStr === todayStr,
+    isFuture: dateStr > todayStr,
+  }));
+  const workedDays = days.filter((d) => d.logged && !d.isFuture).length;
+  const missedDays = days.filter((d) => !d.logged && d.dateStr < todayStr).map((d) => d.label);
+  const lastWeekDays = RECAP_DAY_LABELS.reduce(
+    (n, _, i) => n + (logDates.has(shiftLocalDateKey(weekStart, i - 7)) ? 1 : 0),
+    0
+  );
+  const streak = getWorkoutStreak(tasks, todayStr);
+
+  return {
+    weekStart,
+    weekEnd: weekDates[6],
+    days,
+    workedDays,
+    missedDays,
+    loggedToday: logDates.has(todayStr),
+    minutes,
+    untimedDays: untimedDates.size,
+    sets,
+    lastWeekDays,
+    streak,
+  };
+}
+
+function shiftLocalDateKey(dateStr, delta) {
+  const d = parseLocalDate(dateStr);
+  d.setDate(d.getDate() + delta);
+  return formatLocalDate(d);
+}
+
+// ---------------------------------------------------------------------------
+// Automatic workout timing: start (log opened) → each set ticked → finish (saved)
+// ---------------------------------------------------------------------------
+
+/** Timed sessions longer than this were almost certainly left open, so no duration is stored. */
+export const MAX_TIMED_WORKOUT_MINUTES = 180;
+
+const isTimestamp = (v) => Number.isFinite(v) && v > 0;
+
+/**
+ * Seconds each ticked set took, by set index (null when unknown).
+ * Sets are timed in the order they were ticked: the first from `startedAt`,
+ * each later one from the previous tick, so rest before a set counts toward it.
+ */
+export function getSetDurationsSec(sets = [], startedAt = null) {
+  const result = sets.map(() => null);
+  const ticked = sets
+    .map((s, index) => ({ index, doneAt: s?.done !== false ? s?.doneAt : null }))
+    .filter((s) => isTimestamp(s.doneAt))
+    .sort((a, b) => a.doneAt - b.doneAt);
+  let prev = isTimestamp(startedAt) ? startedAt : null;
+  ticked.forEach(({ index, doneAt }) => {
+    if (prev !== null && doneAt >= prev) result[index] = Math.round((doneAt - prev) / 1000);
+    prev = doneAt;
+  });
+  return result;
+}
+
+/** "0:45", "12:05", "1:02:30" */
+export function formatDurationClock(totalSec) {
+  if (!Number.isFinite(totalSec) || totalSec < 0) return '';
+  const sec = Math.round(totalSec);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+
+/**
+ * Builds the saved log entry. Sets keep weight/reps/warmup plus doneAt/durationSec when ticked.
+ * With a valid start and finish, the log also gets startedAt, finishedAt and durationMin
+ * (at least 1, dropped when over MAX_TIMED_WORKOUT_MINUTES).
+ */
+export function buildTimedWorkoutLog(dateStr, sets = [], { startedAt = null, finishedAt = null } = {}) {
+  const limited = (sets || []).slice(0, 50);
+  const durations = getSetDurationsSec(limited, startedAt);
+  const setsData = limited.map((s, i) => ({
+    weight: s?.weight ?? '',
+    reps: s?.reps ?? '',
+    ...(s?.warmup ? { warmup: true } : {}),
+    ...(isTimestamp(s?.doneAt) && s?.done !== false ? { doneAt: s.doneAt } : {}),
+    ...(durations[i] !== null
+      ? { durationSec: durations[i] }
+      : Number.isFinite(s?.durationSec) && s?.done !== false
+        ? { durationSec: s.durationSec }
+        : {}),
+  }));
+  const log = { date: dateStr, setsData };
+  if (isTimestamp(startedAt) && isTimestamp(finishedAt) && finishedAt >= startedAt) {
+    log.startedAt = startedAt;
+    log.finishedAt = finishedAt;
+    const minutes = Math.max(1, Math.round((finishedAt - startedAt) / 60000));
+    if (minutes <= MAX_TIMED_WORKOUT_MINUTES) log.durationMin = minutes;
+  }
+  return log;
+}
+
+/** Keeps the timing of a log that is being edited (sets matched by position). */
+export function keepLogTiming(previousLog, nextLog) {
+  if (!previousLog || !nextLog) return nextLog;
+  const merged = { ...nextLog };
+  ['startedAt', 'finishedAt', 'durationMin', 'quick'].forEach((key) => {
+    if (previousLog[key] !== undefined && merged[key] === undefined) merged[key] = previousLog[key];
+  });
+  const prevSets = Array.isArray(previousLog.setsData) ? previousLog.setsData : [];
+  merged.setsData = (nextLog.setsData || []).map((s, i) => {
+    const old = prevSets[i];
+    if (!old) return s;
+    return {
+      ...s,
+      ...(isTimestamp(old.doneAt) && s.doneAt === undefined ? { doneAt: old.doneAt } : {}),
+      ...(Number.isFinite(old.durationSec) && s.durationSec === undefined ? { durationSec: old.durationSec } : {}),
+    };
+  });
+  return merged;
+}
