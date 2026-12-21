@@ -90,7 +90,10 @@ async function checkScheduledRemindersInSw() {
     if (entry.count >= MAX_TASK_NOTIFICATIONS) continue;
     if (entry.count > 0 && nowMs - entry.lastAt < REPEAT_AFTER_MS) continue;
 
-    const title = `🔔 ${entry.count > 0 ? 'Reminder still due: ' : 'Reminder: '}${task.content}`;
+    const isWaitingCheck = typeof task.title === 'string' && task.title.startsWith('📧');
+    const title = isWaitingCheck
+      ? task.title
+      : `🔔 ${entry.count > 0 ? 'Reminder still due: ' : 'Reminder: '}${task.content}`;
     await self.registration.showNotification(title, {
       body: task.body || 'Tap to open Dayboard',
       icon: '/icons/icon-192.svg',
@@ -140,6 +143,27 @@ async function checkScheduledRemindersInSw() {
     });
 
     notified[key] = { count: entry.count + 1, lastAt: nowMs };
+    changed = true;
+  }
+
+  // Evening workout nudges: shown once each, only within an hour of their time.
+  const nudges = Array.isArray(schedule.workoutNudges) ? schedule.workoutNudges : [];
+  for (const nudge of nudges) {
+    if (!nudge?.id || nudge.date !== todayStr || !nudge.time || nudge.time > hhmm) continue;
+    const [nh, nm] = nudge.time.split(':').map(Number);
+    const nudgeAt = new Date(now);
+    nudgeAt.setHours(nh, nm, 0, 0);
+    if (nowMs - nudgeAt.getTime() > 60 * 60 * 1000) continue;
+    const key = `nudge_${nudge.id}`;
+    if (notified[key]) continue;
+    await self.registration.showNotification(nudge.title || 'Workout time', {
+      body: nudge.body || 'Tap to open Dayboard',
+      icon: '/icons/icon-192.svg',
+      badge: '/icons/icon-192.svg',
+      tag: nudge.id,
+      data: { kind: 'workout_nudge' },
+    });
+    notified[key] = { count: 1, lastAt: nowMs };
     changed = true;
   }
 

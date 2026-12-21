@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Bookmark,
   CheckCircle2,
+  History,
   Clapperboard,
   Dumbbell,
   Layers,
@@ -20,6 +21,7 @@ const NAV_ITEMS = [
   { view: 'medicines', Icon: Pill, label: 'Medicines' },
   { view: 'habits', Icon: Trophy, label: 'Rewards' },
   { view: 'completed', Icon: CheckCircle2, label: 'Completed' },
+  { view: 'history', Icon: History, label: 'History' },
   { view: 'all', Icon: Layers, label: 'All Tasks' },
   { view: 'links', Icon: Bookmark, label: 'Links & Shop' },
   { view: 'watchlist', Icon: Clapperboard, label: 'Watchlist' },
@@ -33,6 +35,7 @@ export default function Sidebar({
   activeTabMeta,
   linksAndLists,
   watchlistCount = 0,
+  bodyCheckinDue = false,
   onExportExcel,
   onImportExcel,
   onRemoveDuplicates,
@@ -98,6 +101,9 @@ export default function Sidebar({
                 )}
                 {view === 'watchlist' && watchlistCount > 0 && (
                   <span className={`absolute w-2 h-2 rounded-full bg-violet ring-2 ring-paper ${labeled ? 'right-3 top-1/2 -translate-y-1/2' : 'top-2 right-2'}`} />
+                )}
+                {view === 'exercises' && bodyCheckinDue && (
+                  <span className={`absolute w-2 h-2 rounded-full bg-amber ring-2 ring-paper ${labeled ? 'right-3 top-1/2 -translate-y-1/2' : 'top-2 right-2'}`} />
                 )}
                 {view === 'medicines' && dueMedicineCount > 0 && (
                   <span className={`absolute min-w-[17px] h-[17px] px-1 rounded-full bg-coral text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-paper ${labeled ? 'right-3 top-1/2 -translate-y-1/2' : 'top-1 right-1'}`}>

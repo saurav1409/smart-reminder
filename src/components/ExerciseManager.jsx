@@ -1,14 +1,47 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { db } from '../firebase';
 import { addDoc, collection, deleteDoc, doc, updateDoc, writeBatch } from 'firebase/firestore';
 import { formatLocalDate, getSelectedWeekdays, WEEKDAYS_MONDAY_FIRST as WEEKDAYS } from '../utils/dateUtils';
+import { EXERCISES_TAB_KEY } from '../utils/bodyMetricsUtils';
 import ModalShell from './ModalShell';
+
+const BodyView = lazy(() => import('./BodyView'));
+
+const PAGE_TABS = [
+  { key: 'exercises', label: 'Exercises' },
+  { key: 'body', label: 'Body' },
+];
+
+const readSavedTab = () => {
+  try {
+    return localStorage.getItem(EXERCISES_TAB_KEY) === 'body' ? 'body' : 'exercises';
+  } catch {
+    return 'exercises';
+  }
+};
 
 const inputBase = "w-full rounded-xl border border-line bg-paper px-4 py-2.5 text-base sm:text-[14px] text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-teal/25 focus:border-teal transition";
 const labelBase = "block font-mono text-[10.5px] tracking-wider uppercase text-ink-faint mb-1.5";
 const btnBase = "font-body font-semibold text-[13.5px] px-5 py-2.5 rounded-full border-none cursor-pointer whitespace-nowrap transition active:scale-[0.97] min-h-[44px] flex items-center justify-center";
 
-export default function ExerciseManager({ user, tasks = [], exercises = [], onBack, onOpenAnalysis }) {
+export default function ExerciseManager({
+  user,
+  tasks = [],
+  exercises = [],
+  bodyDocs = [],
+  bodyCheckinDue = false,
+  onBack,
+  onOpenAnalysis,
+}) {
+  const [pageTab, setPageTab] = useState(readSavedTab);
+  const selectPageTab = (key) => {
+    setPageTab(key);
+    try {
+      localStorage.setItem(EXERCISES_TAB_KEY, key);
+    } catch {
+      // Storage blocked: the tab just isn't remembered.
+    }
+  };
   const [exerciseName, setExerciseName] = useState('');
   const [exerciseType, setExerciseType] = useState('bodyweight');
   const [targetMuscle, setTargetMuscle] = useState('');
@@ -230,13 +263,13 @@ export default function ExerciseManager({ user, tasks = [], exercises = [], onBa
   return (
     <div className="w-full max-w-[840px] mx-auto">
       <div className="board-glass task-column-slide bg-paper border border-line rounded-3xl sm:rounded-[28px] p-4 sm:p-9 shadow-sm">
-        <div className="flex items-start sm:items-center justify-between gap-3 pb-5 mb-6 sm:pb-6 sm:mb-7 border-b border-line">
+        <div className="flex items-start sm:items-center justify-between gap-3 mb-5">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="text-2xl sm:text-3xl p-2 bg-teal-soft/30 rounded-2xl border border-teal/20 flex-none">⚡</span>
+            <span className="text-2xl sm:text-3xl p-2 bg-teal-soft/30 rounded-2xl border border-teal/20 flex-none">{pageTab === 'body' ? '📏' : '⚡'}</span>
             <div className="min-w-0">
-              <p className="font-mono text-[10.5px] tracking-[0.16em] uppercase text-ink-faint mb-0.5">Library & Schedule</p>
+              <p className="font-mono text-[10.5px] tracking-[0.16em] uppercase text-ink-faint mb-0.5">{pageTab === 'body' ? 'Weight & Measurements' : 'Library & Schedule'}</p>
               <h1 className="font-display font-bold text-lg sm:text-[24px] text-ink m-0 leading-snug">
-                {editingId ? 'Edit Exercise' : 'Workout Exercises & Schedule'}
+                {pageTab === 'body' ? 'Body Check-ins' : editingId ? 'Edit Exercise' : 'Workout Exercises & Schedule'}
               </h1>
             </div>
           </div>
@@ -250,6 +283,31 @@ export default function ExerciseManager({ user, tasks = [], exercises = [], onBa
           )}
         </div>
 
+        <div className="flex rounded-2xl bg-mist p-1 mb-6 sm:mb-7" role="group" aria-label="Exercises page section">
+          {PAGE_TABS.map(({ key, label }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => selectPageTab(key)}
+              aria-pressed={pageTab === key}
+              className={`flex-1 min-h-11 rounded-xl text-sm font-bold transition cursor-pointer flex items-center justify-center gap-2 ${
+                pageTab === key ? 'bg-paper text-ink shadow-xs' : 'text-ink-faint hover:text-ink'
+              }`}
+            >
+              {label}
+              {key === 'body' && bodyCheckinDue && (
+                <span className="w-2 h-2 rounded-full bg-amber" role="img" aria-label="Check-in due" />
+              )}
+            </button>
+          ))}
+        </div>
+
+        {pageTab === 'body' ? (
+          <Suspense fallback={<div className="py-16 text-center text-sm text-ink-faint">Loading…</div>}>
+            <BodyView user={user} bodyDocs={bodyDocs} tasks={tasks} embedded />
+          </Suspense>
+        ) : (
+        <>
         <form onSubmit={handleSave} className="bg-mist/60 border border-line rounded-2xl p-5 sm:p-6 shadow-2xs mb-8">
           {formError && (
             <p className="mb-4 rounded-xl bg-coral-soft border border-coral/20 px-3.5 py-2.5 text-xs font-medium text-coral" role="alert">
@@ -461,6 +519,8 @@ export default function ExerciseManager({ user, tasks = [], exercises = [], onBa
               </div>
             ))}
           </div>
+        )}
+        </>
         )}
       </div>
 

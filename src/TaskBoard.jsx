@@ -36,6 +36,7 @@ import SideRails from './components/SideRails';
 import ErrorBoundary from './components/ErrorBoundary';
 import Toast from './components/Toast';
 import CompletedTasksView from './components/CompletedTasksView';
+import HistoryView from './components/HistoryView';
 import TrashView from './components/TrashView';
 import SkyBackdrop from './components/SkyBackdrop';
 import {
@@ -86,6 +87,8 @@ import { formatLocalDate, getSmartDefaultTab, parseLocalDate, shiftLocalDate } f
 import { getEffectiveDailyChallenge } from './utils/rewardsUtils';
 import { useTaskReminders } from './hooks/useTaskReminders';
 import { useWatchlistAlerts } from './hooks/useWatchlistAlerts';
+import { useBodyCheckinReminder } from './hooks/useBodyCheckinReminder';
+import { EXERCISES_TAB_KEY } from './utils/bodyMetricsUtils';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
 import { useAndroidWidgetSync } from './hooks/useAndroidWidgetSync';
 import {
@@ -261,6 +264,8 @@ export default function TaskBoard({ user }) {
   const [currentDate, setCurrentDate] = useState(() => formatLocalDate(new Date()));
   const [linksAndLists, setLinksAndLists] = useState([]);
   const [watchlist, setWatchlist] = useState([]);
+  const [bodyDocs, setBodyDocs] = useState([]);
+  const [bodyDocsLoaded, setBodyDocsLoaded] = useState(false);
   const [exercisesList, setExercisesList] = useState([]);
   const [officersList, setOfficersList] = useState([]);
   const [driveSettings, setDriveSettings] = useState({});
@@ -378,6 +383,19 @@ export default function TaskBoard({ user }) {
 
   // Returning seasons / next-episode heads-ups for the watchlist (while the app is open)
   useWatchlistAlerts(user, watchlist, medicineNow, showToast);
+  // Body check-in day reminder (in-app toast once a day) + sidebar dot
+  const bodyCheckin = useBodyCheckinReminder(user, bodyDocs, bodyDocsLoaded, medicineNow, showToast);
+
+  // Body now lives inside the Exercises page: send the old 'body' view to its tab.
+  useEffect(() => {
+    if (currentView !== 'body') return;
+    try {
+      localStorage.setItem(EXERCISES_TAB_KEY, 'body');
+    } catch {
+      // Storage blocked: Exercises still opens, on its default tab.
+    }
+    setCurrentView('exercises');
+  }, [currentView]);
 
   // Evening workout nudges (7:50 PM and 8:00 PM) on days with no workout logged
   useWorkoutNudges(tasks, tasksLoaded, medicineNow, showToast);
@@ -466,6 +484,14 @@ export default function TaskBoard({ user }) {
       (snap) => setWatchlist(toList(snap)),
       (err) => console.error('watchlist listener:', err)
     );
+    const unsubBody = onSnapshot(
+      query(collection(db, 'body_metrics'), where('userId', '==', user.uid)),
+      (snap) => {
+        setBodyDocs(toList(snap));
+        setBodyDocsLoaded(true);
+      },
+      (err) => console.error('body metrics listener:', err)
+    );
     const unsubEx = onSnapshot(
       query(collection(db, 'exercises'), where('userId', '==', user.uid)),
       (snap) => setExercisesList(toList(snap)),
@@ -503,6 +529,7 @@ export default function TaskBoard({ user }) {
       unsubTasks();
       unsubLinks();
       unsubWatchlist();
+      unsubBody();
       unsubEx();
       unsubOfficers();
       unsubDriveSettings();
@@ -2596,7 +2623,7 @@ export default function TaskBoard({ user }) {
     return first || '';
   }, [user]);
 
-  const currentPageBg = ['links', 'watchlist', 'habits', 'completed', 'all', 'trash', 'exercises', 'medicines'].includes(
+  const currentPageBg = ['links', 'watchlist', 'habits', 'completed', 'history', 'all', 'trash', 'exercises', 'medicines'].includes(
     currentView
   )
     ? 'bg-[#F4F6F9]'
@@ -2682,6 +2709,7 @@ export default function TaskBoard({ user }) {
         activeTabMeta={activeTabMeta}
         activeTab={activeTab}
         linksAndLists={linksAndLists}
+        bodyCheckinDue={bodyCheckin.due}
         watchlistCount={watchlist.filter((i) => i.status !== 'Watched' && i.archived !== true).length}
         onExportExcel={handleExportExcel}
         onImportExcel={handleImportExcel}
@@ -3451,6 +3479,8 @@ export default function TaskBoard({ user }) {
                     user={user}
                     tasks={tasks}
                     exercises={exercisesList}
+                    bodyDocs={bodyDocs}
+                    bodyCheckinDue={bodyCheckin.due}
                     onBack={() => setCurrentView('board')}
                     onOpenAnalysis={setAnalysisWorkoutTask}
                   />
@@ -3637,6 +3667,10 @@ export default function TaskBoard({ user }) {
                 onRestore={handleComplete}
                 onDownloadTaskPdf={handleDownloadTaskPdf}
               />
+            )}
+
+            {currentView === 'history' && (
+              <HistoryView allTasks={tasks} columnMeta={COLUMN_META} />
             )}
 
             {currentView === 'trash' && (

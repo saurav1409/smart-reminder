@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { filterTasksBySearch } from '../utils/taskSearchUtils';
 import { normalizeTaskAttachments } from '../utils/pdfAttachmentUtils';
 import { TaskAttachmentList } from './WorkPdfSection';
+import { formatHistoryAgo, formatHistoryDate, getTaskCompletionDates } from '../utils/historyUtils';
 
 const CATEGORY_FILTERS = [
   { id: 'all', label: 'All' },
@@ -153,7 +154,15 @@ export default function CompletedTasksView({
                         <span>{colMeta.icon}</span>
                         <span>{colMeta.title}</span>
                       </span>
-                      {task.completedDate && <span>Completed {task.completedDate}</span>}
+                      {task.completedDate && (
+                        <span className="font-sans font-semibold text-emerald-700">
+                          ✓ Completed {formatHistoryDate(task.completedDate)}
+                          <span className="font-mono font-normal text-ink-faint"> · {formatHistoryAgo(task.completedDate)}</span>
+                        </span>
+                      )}
+                      {getTaskCompletionDates(task).length > 1 && (
+                        <span>done {getTaskCompletionDates(task).length} times</span>
+                      )}
                     </div>
                   </div>
                   <button

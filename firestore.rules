@@ -170,6 +170,23 @@ service cloud.firestore {
     //   - nextEpisodeDate / nextEpisodeSeason / nextEpisodeNumber: next scheduled episode (TMDB), or null
     //   - seasonEpisodes: list | null | '' (optional, <= 100 items, per-season episode counts for shows)
     //
+    // Collection: body_metrics
+    // Document ID: `${uid}_${YYYY-MM-DD}` for check-ins, `${uid}_settings` for settings
+    // Queries: where('userId', '==', user.uid)
+    // Fields (kind 'entry'; values stored in kg / cm / %):
+    //   - userId: string (required, immutable, == request.auth.uid, 1..128 chars)
+    //   - kind: string (required, enum: 'entry' | 'settings')
+    //   - date: string (required for entries, YYYY-MM-DD)
+    //   - weightKg (20..300), bodyFatPct (2..70), waistCm / chestCm / hipsCm (30..250),
+    //     bicepsCm (10..100), thighCm (20..150), neckCm (15..80): number | null (optional)
+    //   - note: string | null (optional, <= 500 chars)
+    //   - createdAt: number | timestamp | null | '' (optional, immutable on update)
+    //   - updatedAt: number | timestamp | null | '' (optional)
+    // Fields (kind 'settings'):
+    //   - cadence: 'weekly' | 'biweekly' | 'monthly'; weekday: 0..6
+    //   - weightUnit: 'kg' | 'lb'; lengthUnit: 'cm' | 'in'
+    //   - goals: map | null (optional, <= 8 keys, metric key -> number)
+    //
     // Collection: user_rewards
     // Document ID: {uid} (must equal request.auth.uid)
     // Access: owner read, create, update; delete denied
@@ -650,6 +667,37 @@ service cloud.firestore {
         wlStr(data.get('author', null), 200);
     }
 
+    function bmNum(v, minVal, maxVal) {
+      return v == null || v == '' || (v is number && v >= minVal && v <= maxVal);
+    }
+
+    function isValidBodyMetric(data) {
+      return data.keys().hasOnly([
+          'userId', 'kind', 'date', 'weightKg', 'bodyFatPct', 'waistCm', 'chestCm',
+          'hipsCm', 'bicepsCm', 'thighCm', 'neckCm', 'note', 'createdAt', 'updatedAt',
+          'cadence', 'weekday', 'weightUnit', 'lengthUnit', 'goals'
+        ]) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.kind in ['entry', 'settings'] &&
+        (data.kind != 'entry' || isDateString(data.get('date', null))) &&
+        bmNum(data.get('weightKg', null), 20, 300) &&
+        bmNum(data.get('bodyFatPct', null), 2, 70) &&
+        bmNum(data.get('waistCm', null), 30, 250) &&
+        bmNum(data.get('chestCm', null), 30, 250) &&
+        bmNum(data.get('hipsCm', null), 30, 250) &&
+        bmNum(data.get('bicepsCm', null), 10, 100) &&
+        bmNum(data.get('thighCm', null), 20, 150) &&
+        bmNum(data.get('neckCm', null), 15, 80) &&
+        wlStr(data.get('note', null), 500) &&
+        wlTime(data.get('createdAt', null)) &&
+        wlTime(data.get('updatedAt', null)) &&
+        data.get('cadence', null) in [null, 'weekly', 'biweekly', 'monthly'] &&
+        bmNum(data.get('weekday', null), 0, 6) &&
+        data.get('weightUnit', null) in [null, 'kg', 'lb'] &&
+        data.get('lengthUnit', null) in [null, 'cm', 'in'] &&
+        (data.get('goals', null) == null || (data.goals is map && data.goals.size() <= 8));
+    }
+
     function isValidDailyChallenges(dc) {
       return dc is map &&
         dc.keys().hasOnly(['date', 'completedCount', 'target', 'claimed']) &&
@@ -961,6 +1009,18 @@ service cloud.firestore {
         uidNotModified() &&
         areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
         isValidWatchlistItem(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /body_metrics/{entryId} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() &&
+        uidUnchanged() &&
+        isValidBodyMetric(request.resource.data);
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+        isValidBodyMetric(request.resource.data);
       allow delete: if isDocOwner();
     }
 
