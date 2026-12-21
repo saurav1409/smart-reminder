@@ -40,13 +40,13 @@ export default function QuickAddBar({
       chips.push({
         key: 'prio',
         label: '▲ High priority',
-        tone: 'bg-coral-soft text-coral border-coral/25',
+        tone: 'bg-prio-high/12 text-prio-high border-prio-high/35',
       });
     } else if (parsed.priority === 'Low') {
       chips.push({
         key: 'prio',
         label: '▼ Low priority',
-        tone: 'bg-mist text-ink-soft border-line',
+        tone: 'bg-prio-low/12 text-prio-low border-prio-low/35',
       });
     }
     if (parsed.frequency !== 'One Time') {

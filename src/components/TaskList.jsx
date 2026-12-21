@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import {
+  ArrowUpDown,
   BarChart3,
   Bell,
   CheckCircle2,
@@ -31,6 +32,7 @@ import {
   ATTACHMENT_KINDS,
   normalizeTaskAttachments,
 } from '../utils/pdfAttachmentUtils';
+import { getPriorityStyle } from '../utils/priorityStyles';
 import OfficerSearchSelect from './OfficerSearchSelect';
 import { TaskAttachmentList } from './WorkPdfSection';
 
@@ -65,7 +67,7 @@ export default function TaskList({
   onMoveToToday,
   onEdit, 
   onDelete, 
-  onReorder,
+  onOpenReorder,
   onMoveToTop,
   onReorderSubtasks,
   onAddSubtask,
@@ -102,7 +104,6 @@ export default function TaskList({
   isAllDoneToday = false,
   completedTodayCount = 0,
 }) {
-  const [draggedId, setDraggedId] = useState(null);
   const [xpPopIds, setXpPopIds] = useState({});
   const [expandedRemarks, setExpandedRemarks] = useState({});
   const [noteTaskId, setNoteTaskId] = useState(null);
@@ -287,23 +288,6 @@ export default function TaskList({
     }, 900);
   };
 
-  const handleDragStart = (e, id) => {
-    setDraggedId(id);
-    e.dataTransfer.setData('text/plain', id);
-  };
-
-  const handleDragOver = (e) => {
-    e.preventDefault();
-  };
-
-  const handleDrop = (e, targetId) => {
-    e.preventDefault();
-    if (draggedId && onReorder) {
-      onReorder(draggedId, targetId);
-    }
-    setDraggedId(null);
-  };
-
   if (rootTasks.length === 0) {
     const trimmedSearch = searchQuery.trim();
     if (trimmedSearch) {
@@ -368,6 +352,16 @@ export default function TaskList({
 
   return (
     <div className="flex flex-col gap-3 sm:gap-3.5">
+      {onOpenReorder && rootTasks.length > 1 && (
+        <button
+          type="button"
+          onClick={() => onOpenReorder()}
+          className="self-end inline-flex items-center gap-1.5 min-h-9 px-3 rounded-full border border-line bg-paper text-ink-soft hover:text-ink text-xs font-semibold transition active:scale-95"
+        >
+          <ArrowUpDown className="w-3.5 h-3.5" strokeWidth={2.1} />
+          Reorder
+        </button>
+      )}
       {rootTasks.map((task, index) => {
         const showCompletedSearchDivider =
           isSearchActive && firstCompletedIndex >= 0 && index === firstCompletedIndex;
@@ -380,7 +374,6 @@ export default function TaskList({
         const canAddInlineSubtask = !isCompleted && task.taskType !== 'routine' && Boolean(onAddSubtask);
         const showInlineSubtaskComposer =
           canAddInlineSubtask && (isExpanded || subtaskTaskId === task.id);
-        const isBeingDragged = draggedId === task.id;
         const isCompleting = completingTaskId === task.id;
         const hoverTintClass = COLUMN_HOVER_TINTS[activeTab] || 'hover:bg-mist/30';
         const showWorkAge = !isCompleted && task.column === 'work';
@@ -408,7 +401,9 @@ export default function TaskList({
           : null;
         const taskTags = Array.isArray(task.tags) ? task.tags.filter(Boolean) : [];
         const hasOfficer = Boolean(task.officerName);
-        const showHighPriority = !isCompleted && task.priority === 'High';
+        const priorityStyle = isCompleted ? null : getPriorityStyle(task);
+        // Normal is the default, so its blue checkbox is enough; High and Low also get a label.
+        const showPriorityPill = Boolean(priorityStyle) && priorityStyle.level !== 'Normal';
         const isWorkRow = !isCompleted && task.column === 'work';
         const isWaiting = isWorkRow && isWaitingOnReply(task);
         const waitingCheckDue = isWaiting && reminderIsDue;
@@ -479,22 +474,24 @@ export default function TaskList({
             )}
           <div
             style={{ '--stagger-i': index }}
-            draggable={!isCompleted && !!onReorder}
-            onDragStart={(e) => handleDragStart(e, task.id)}
-            onDragOver={handleDragOver}
-            onDrop={(e) => handleDrop(e, task.id)}
             className={`board-glass-card task-card-enter ${urgencyClass} ${officerPickerTaskId === task.id ? 'relative z-30' : ''} border border-t-line border-r-line border-b-line rounded-2xl p-3.5 sm:p-4 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 ${
               hoverTintClass
-            } ${cardEdgeClass} border-l-4 ${isBeingDragged ? 'opacity-40 scale-95 rotate-1 shadow-xl' : ''} ${
+            } ${cardEdgeClass} border-l-4 ${
               isCompleted ? 'opacity-70 bg-mist/40' : ''
             } ${isCompleting ? 'task-completing' : ''}`}
           >
             <div className="flex flex-col gap-2.5">
               <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 w-full">
-                {!isCompleted && onReorder && (
-                  <span className="hidden sm:inline-flex items-center text-ink-faint cursor-grab active:cursor-grabbing mt-1 select-none hover:text-ink transition-colors">
+                {!isCompleted && onOpenReorder && rootTasks.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenReorder(task.id)}
+                    title="Change position"
+                    aria-label={`Change position of ${task.content}`}
+                    className="hidden sm:inline-flex items-center text-ink-faint cursor-pointer mt-1 hover:text-ink transition-colors"
+                  >
                     <GripVertical className="w-3.5 h-3.5" strokeWidth={2} />
-                  </span>
+                  </button>
                 )}
                 <div className="relative flex-none">
                   <button
@@ -508,8 +505,9 @@ export default function TaskList({
                     className={`check-btn relative before:absolute before:-inset-2.5 before:content-[''] w-6 h-6 rounded-lg border-2 flex items-center justify-center flex-none transition-all duration-200 transform active:scale-75 mt-0.5 ${
                       isCompleted 
                         ? 'bg-emerald-500 border-emerald-500 text-white scale-105 shadow-xs' 
-                        : 'border-line hover:border-ink-faint hover:bg-mist/50'
+                        : priorityStyle?.check || 'border-line hover:border-ink-faint hover:bg-mist/50'
                     }`}
+                    title={priorityStyle ? `${priorityStyle.level} priority` : undefined}
                   >
                     <span className={`transition-opacity duration-200 ${isCompleted ? 'opacity-100' : 'opacity-0'}`}>✓</span>
                   </button>
@@ -631,7 +629,7 @@ export default function TaskList({
                       )}
                     </div>
                   )}
-                  {(showCategoryPill || showHighPriority || dueStatus || hasOfficer || taskTags.length > 0 || showWorkAge || showWorkoutAge || isSkillTask || hasReminder || isWorkRow) && (
+                  {(showCategoryPill || showPriorityPill || dueStatus || hasOfficer || taskTags.length > 0 || showWorkAge || showWorkoutAge || isSkillTask || hasReminder || isWorkRow) && (
                     <div className="mt-2 flex items-center gap-1.5 sm:gap-2 flex-wrap">
                       {showCategoryPill && (
                         <span
@@ -641,12 +639,12 @@ export default function TaskList({
                           <span>{categoryMeta.label}</span>
                         </span>
                       )}
-                      {showHighPriority && (
+                      {showPriorityPill && (
                         <span
-                          className="inline-flex items-center gap-1 rounded-full border border-coral/25 bg-coral-soft px-2 py-0.5 text-[10.5px] font-mono font-bold text-coral"
-                          title="High priority task"
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-mono font-bold ${priorityStyle.pill}`}
+                          title={`${priorityStyle.level} priority task`}
                         >
-                          ▲ High
+                          {priorityStyle.label}
                         </span>
                       )}
                       {dueStatus && (

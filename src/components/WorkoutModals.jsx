@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import CountUp from './CountUp';
 import ModalShell from './ModalShell';
+import RestDial from './RestDial';
 import {
   cancelNativeNotification,
   isAndroidWidgetAvailable,
@@ -709,7 +710,6 @@ export function WorkoutLogModal({
 
   // Built-in rest timer state
   const [restCuePrefs, setRestCuePrefs] = useState(loadRestCuePrefs);
-  const [restDuration, setRestDuration] = useState(() => loadRestCuePrefs().defaultRestSec || 90);
   const [restRemaining, setRestRemaining] = useState(0);
   const [restRunning, setRestRunning] = useState(false);
   const [restCompleted, setRestCompleted] = useState(false);
@@ -831,7 +831,6 @@ export function WorkoutLogModal({
     unlockRestAudio();
     triggerHaptic('light');
     updateRestCuePrefs({ defaultRestSec: seconds });
-    setRestDuration(seconds);
     setRestRemaining(seconds);
     restRemainingRef.current = seconds;
     setRestCompleted(false);
@@ -839,21 +838,44 @@ export function WorkoutLogModal({
     setRestEpoch((e) => e + 1);
   };
 
-  const adjustRestTimer = (deltaSec) => {
-    triggerHaptic('light');
-    const baseRemaining = restRunning
-      ? Math.max(0, Math.ceil((endsAtMsRef.current - Date.now()) / 1000))
-      : restRemaining;
-    const nextRemaining = Math.max(5, Math.min(600, baseRemaining + deltaSec));
+  const setRestLeft = (seconds) => {
+    const nextRemaining = Math.max(5, Math.min(600, seconds));
     restRemainingRef.current = nextRemaining;
     setRestRemaining(nextRemaining);
-    setRestDuration((prev) => Math.max(prev, nextRemaining));
     setRestCompleted(false);
     if (restRunning) {
       const nextEndsAt = Date.now() + nextRemaining * 1000;
       endsAtMsRef.current = nextEndsAt;
       scheduleBackgroundRestAlarm(nextEndsAt);
     }
+  };
+
+  const adjustRestTimer = (deltaSec) => {
+    triggerHaptic('light');
+    const baseRemaining = restRunning
+      ? Math.max(0, Math.ceil((endsAtMsRef.current - Date.now()) / 1000))
+      : restRemaining;
+    setRestLeft(baseRemaining + deltaSec);
+  };
+
+  // Mid-rest the dial changes the time left; otherwise it sets the usual rest length.
+  const restActive = restRemaining > 0;
+  const handleDialSet = (seconds) => {
+    if (restActive) {
+      setRestLeft(seconds);
+      return;
+    }
+    setRestCompleted(false);
+    updateRestCuePrefs({ defaultRestSec: Math.max(15, seconds) });
+  };
+
+  const handleDialToggle = () => {
+    if (!restActive) {
+      startRestTimer(restCuePrefs.defaultRestSec || 90);
+      return;
+    }
+    triggerHaptic('light');
+    setRestRunning((r) => !r);
   };
 
   const resetRestTimer = () => {
@@ -1021,13 +1043,6 @@ export function WorkoutLogModal({
     () => calculatePlateBreakdown(effectivePlateTarget, plateBarKg),
     [effectivePlateTarget, plateBarKg]
   );
-
-  const restProgressPct =
-    restDuration > 0 && restRemaining > 0
-      ? Math.min(100, Math.round(((restDuration - restRemaining) / restDuration) * 100))
-      : restCompleted
-        ? 100
-        : 0;
 
   // Number working sets cleanly (1, 2, 3...) while warmups show "W"
   let workingCounter = 0;
@@ -1221,22 +1236,6 @@ export function WorkoutLogModal({
               </button>
             )}
           </div>
-          <div className="flex items-center gap-1">
-            {REST_PRESETS_SEC.map((sec) => (
-              <button
-                key={sec}
-                type="button"
-                onClick={() => startRestTimer(sec)}
-                className={`rounded-lg px-2 py-1 text-[11px] font-mono font-semibold border transition active:scale-95 ${
-                  restRunning && restDuration === sec
-                    ? 'bg-teal text-white border-teal'
-                    : 'bg-paper text-ink-soft border-line hover:border-teal/40 hover:text-teal-dark'
-                }`}
-              >
-                {sec}s
-              </button>
-            ))}
-          </div>
         </div>
 
         {showPlateCalc && showAddedWeight && (
@@ -1372,66 +1371,65 @@ export function WorkoutLogModal({
           </div>
         )}
 
-        {(restRemaining > 0 || restCompleted) && (
-          <div className="mt-2.5 pt-2 border-t border-line/70">
-            <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
-              <span
-                className={`font-mono text-base font-extrabold ${
-                  restCompleted ? 'text-emerald-600' : 'text-teal-dark'
-                }`}
-              >
-                {restCompleted ? '✓ Rest complete!' : formatTimer(restRemaining)}
-              </span>
-              <div className="flex items-center gap-1">
-                {!restCompleted && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => adjustRestTimer(-15)}
-                      className="rounded-lg bg-paper border border-line px-2 py-1 text-[11px] font-mono font-semibold text-ink-soft hover:text-ink active:scale-95 transition"
-                      title="Subtract 15 seconds"
-                    >
-                      -15s
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => adjustRestTimer(15)}
-                      className="rounded-lg bg-paper border border-line px-2 py-1 text-[11px] font-mono font-semibold text-ink-soft hover:text-ink active:scale-95 transition"
-                      title="Add 15 seconds"
-                    >
-                      +15s
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('light');
-                        setRestRunning((r) => !r);
-                      }}
-                      className="rounded-lg bg-paper border border-line px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-mist transition"
-                    >
-                      {restRunning ? 'Pause' : 'Resume'}
-                    </button>
-                  </>
-                )}
+        <div className="mt-2.5 pt-3 border-t border-line/70 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 sm:gap-x-7">
+          <RestDial
+            seconds={restActive ? restRemaining : restCuePrefs.defaultRestSec}
+            minSeconds={restActive ? 5 : 15}
+            running={restRunning}
+            completed={restCompleted}
+            getEndsAtMs={() => endsAtMsRef.current}
+            onSet={handleDialSet}
+            onToggle={handleDialToggle}
+            buttonLabel={restRunning ? 'Pause' : restActive ? 'Resume' : restCompleted ? 'Again' : 'Start'}
+          />
+          <div className="flex flex-col gap-2 w-[126px]">
+            <p
+              className={`m-0 text-xs font-semibold ${restCompleted ? 'text-emerald-600' : 'text-ink-soft'}`}
+              aria-live="polite"
+            >
+              {restCompleted ? 'Rest complete!' : restActive ? 'Slide to change time' : 'Slide to set your rest'}
+            </p>
+            <div className="grid grid-cols-2 gap-1.5">
+              {REST_PRESETS_SEC.map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => startRestTimer(sec)}
+                  title={`Start ${sec} seconds`}
+                  className={`min-h-9 rounded-lg px-2.5 text-[12px] font-mono font-semibold border transition active:scale-95 ${
+                    restCuePrefs.defaultRestSec === sec
+                      ? 'bg-teal text-white border-teal'
+                      : 'bg-paper text-ink-soft border-line hover:border-teal/40 hover:text-teal-dark'
+                  }`}
+                >
+                  {sec}s
+                </button>
+              ))}
+            </div>
+            {restActive && (
+              <div className="grid grid-cols-3 gap-1.5">
+                {[-15, 15].map((delta) => (
+                  <button
+                    key={delta}
+                    type="button"
+                    onClick={() => adjustRestTimer(delta)}
+                    className="min-h-9 rounded-lg bg-paper border border-line px-1 text-[11px] font-mono font-semibold text-ink-soft hover:text-ink active:scale-95 transition"
+                    title={delta < 0 ? 'Subtract 15 seconds' : 'Add 15 seconds'}
+                  >
+                    {delta < 0 ? '-15s' : '+15s'}
+                  </button>
+                ))}
                 <button
                   type="button"
                   onClick={resetRestTimer}
-                  className="rounded-lg bg-paper border border-line px-2.5 py-1 text-[11px] font-semibold text-ink-soft hover:text-ink transition"
+                  className="min-h-9 rounded-lg bg-paper border border-line px-1 text-[11px] font-semibold text-ink-soft hover:text-ink transition"
                 >
                   Reset
                 </button>
               </div>
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-line/70 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-500 ${
-                  restCompleted ? 'bg-emerald-500' : 'bg-teal'
-                }`}
-                style={{ width: `${restProgressPct}%` }}
-              />
-            </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
 
       <form onSubmit={onSubmit} className="flex flex-col gap-2.5">

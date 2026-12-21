@@ -183,6 +183,8 @@ import WorkoutCalendar from './components/WorkoutCalendar';
 import HomeCalendar from './components/HomeCalendar';
 import QuickAddBar from './components/QuickAddBar';
 import ShortcutsHelpModal from './components/ShortcutsHelpModal';
+import ReorderModal from './components/ReorderModal';
+import { getPriorityStyle } from './utils/priorityStyles';
 
 const AddTaskModal = lazy(() => import('./components/AddTaskModal'));
 const TemplateManager = lazy(() => import('./components/TemplateManager'));
@@ -960,19 +962,25 @@ export default function TaskBoard({ user }) {
     }
   };
 
-  const handleReorderTasks = async (draggedId, targetId) => {
-    if (draggedId === targetId) return;
-    const listToReorder = currentView === 'all' ? allOpenRootTasks : visibleRootTasks;
-    const currentTasks = [...listToReorder];
-    const draggedIndex = currentTasks.findIndex((t) => t.id === draggedId);
-    const targetIndex = currentTasks.findIndex((t) => t.id === targetId);
-    if (draggedIndex === -1 || targetIndex === -1) return;
+  // Reorder panel: { items, selectedId } while open.
+  const [reorderPanel, setReorderPanel] = useState(null);
 
-    const [removed] = currentTasks.splice(draggedIndex, 1);
-    currentTasks.splice(targetIndex, 0, removed);
+  const openReorderPanel = (selectedId = null) => {
+    const list = currentView === 'all' ? allOpenRootTasks : visibleRootTasks;
+    let group = '';
+    const items = list.map((t) => {
+      // Work keeps urgent / waiting tasks in their own groups; tasks are arranged within each.
+      if (currentView !== 'all') group = workSectionHeaders.get(t.id)?.label || group;
+      return { id: t.id, label: t.content, group, dot: getPriorityStyle(t)?.dot };
+    });
+    setReorderPanel({ items, selectedId });
+  };
 
+  const handleSaveTaskOrder = async (orderedIds) => {
+    setReorderPanel(null);
+    const byId = new Map(allActiveRootTasks.map((t) => [t.id, t]));
     try {
-      await reorderTasksInDb(currentTasks);
+      await reorderTasksInDb(orderedIds.map((id) => byId.get(id)).filter(Boolean));
     } catch (err) {
       console.error('Failed to reorder tasks:', err);
       showToast("Couldn't save new task order.", { type: 'error' });
@@ -3423,7 +3431,7 @@ export default function TaskBoard({ user }) {
                         setIsModalOpen(true);
                       }}
                       onDelete={handleDeleteTask}
-                      onReorder={isWorkCustomView || Boolean(taskSearchQuery.trim()) ? undefined : handleReorderTasks}
+                      onOpenReorder={isWorkCustomView || Boolean(taskSearchQuery.trim()) ? undefined : openReorderPanel}
                       onMoveToTop={isWorkCustomView || Boolean(taskSearchQuery.trim()) ? undefined : handleMoveToTop}
                       onReorderSubtasks={handleReorderSubtasks}
                       onAddSubtask={handleAddInlineSubtask}
@@ -3652,7 +3660,7 @@ export default function TaskBoard({ user }) {
                         setIsModalOpen(true);
                       }}
                       onDelete={handleDeleteTask}
-                      onReorder={isAllTasksFiltered ? undefined : handleReorderTasks}
+                      onOpenReorder={isAllTasksFiltered ? undefined : openReorderPanel}
                       onMoveToTop={isAllTasksFiltered ? undefined : handleMoveToTop}
                       onReorderSubtasks={handleReorderSubtasks}
                       onAddSubtask={handleAddInlineSubtask}
@@ -3883,6 +3891,17 @@ export default function TaskBoard({ user }) {
             />
           </Suspense>
         )}
+        {reorderPanel && (
+          <ReorderModal
+            title="Reorder tasks"
+            note={reorderPanel.items.some((i) => i.group) ? 'Tasks stay within their group.' : ''}
+            items={reorderPanel.items}
+            initialSelectedId={reorderPanel.selectedId}
+            onSave={handleSaveTaskOrder}
+            onClose={() => setReorderPanel(null)}
+          />
+        )}
+
         <ShortcutsHelpModal
           isOpen={showShortcutsModal}
           onClose={() => setShowShortcutsModal(false)}

@@ -259,7 +259,7 @@ export default function TemplateManager({ user, onBack, onLaunchTemplate }) {
                       </span>
                     )}
                     {t.priority === 'High' && (
-                      <span className="rounded-full bg-coral-soft border border-coral/25 px-2 py-0.5 text-[10px] font-mono font-bold text-coral">
+                      <span className="rounded-full bg-prio-high/12 border border-prio-high/35 px-2 py-0.5 text-[10px] font-mono font-bold text-prio-high">
                         ▲ High
                       </span>
                     )}

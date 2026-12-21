@@ -620,7 +620,7 @@ export default function AndroidWidgetView({
                     </div>
 
                     {isHigh && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500 flex-none" title="High priority" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-prio-high flex-none" title="High priority" />
                     )}
                   </div>
                 );

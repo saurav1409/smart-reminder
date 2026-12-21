@@ -272,6 +272,10 @@
   --color-officer: #4F46E5;
   --color-officer-soft: #EEF2FF;
   --color-officer-dark: #3730A3;
+  /* Task priority (checkbox + label) */
+  --color-prio-high: #BE185D;
+  --color-prio-normal: #2563EB;
+  --color-prio-low: #4D7C0F;
 }
 
 /* Smoked-glass Dark Mode (Auto Night or Manual Dark) */
@@ -295,6 +299,9 @@
   --color-officer: #818CF8;
   --color-officer-soft: rgba(99, 102, 241, 0.20);
   --color-officer-dark: #A5B4FC;
+  --color-prio-high: #F472B6;
+  --color-prio-normal: #60A5FA;
+  --color-prio-low: #A3E635;
   color-scheme: dark;
 
   /* Remap light Tailwind tints used for cards/gradients/badges so they don't

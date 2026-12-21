@@ -3,6 +3,7 @@ import { collection, doc } from 'firebase/firestore';
 import { commitOperationsInChunks } from './firestoreUtils';
 import { getNextRoutineIndex, getRoutineListAt, normalizeRoutineLists } from '../routineUtils';
 import { shiftLocalDate } from '../utils/dateUtils';
+import { getReorderUpdates } from '../utils/reorderUtils';
 
 export async function resetStaleRecurringTasks(staleTasks, allTasks, userId, staleSubtasks = []) {
   const operations = [];
@@ -76,9 +77,21 @@ export async function resetStaleRecurringTasks(staleTasks, allTasks, userId, sta
 }
 
 export async function reorderTasksInDb(orderedTasks) {
-  const operations = orderedTasks.map((task, index) => (batch) => {
-    batch.update(doc(db, 'tasks', task.id), { order: index + 1 });
+  const operations = getReorderUpdates(orderedTasks).map(({ id, order }) => (batch) => {
+    batch.update(doc(db, 'tasks', id), { order });
   });
+  await commitOperationsInChunks(operations);
+}
+
+/** Saves the exercise sequence onto their workout tasks, so the Workout tab follows it too. */
+export async function reorderExercisesInDb(orderedEntries) {
+  const taskIdsByExercise = new Map(orderedEntries.map((e) => [e.exercise.id, e.taskIds]));
+  const updates = getReorderUpdates(orderedEntries.map((e) => ({ id: e.exercise.id, order: e.order })));
+  const operations = updates.flatMap(({ id, order }) =>
+    taskIdsByExercise.get(id).map((taskId) => (batch) => {
+      batch.update(doc(db, 'tasks', taskId), { order });
+    })
+  );
   await commitOperationsInChunks(operations);
 }
 

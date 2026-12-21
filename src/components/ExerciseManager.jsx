@@ -1,9 +1,13 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUpDown } from 'lucide-react';
 import { db } from '../firebase';
 import { addDoc, collection, deleteDoc, doc, updateDoc, writeBatch } from 'firebase/firestore';
 import { formatLocalDate, getSelectedWeekdays, WEEKDAYS_MONDAY_FIRST as WEEKDAYS } from '../utils/dateUtils';
 import { EXERCISES_TAB_KEY } from '../utils/bodyMetricsUtils';
 import ModalShell from './ModalShell';
+import ReorderModal from './ReorderModal';
+import { sortExercisesByTaskOrder } from '../utils/reorderUtils';
+import { reorderExercisesInDb } from '../services/taskService';
 
 const BodyView = lazy(() => import('./BodyView'));
 
@@ -51,6 +55,24 @@ export default function ExerciseManager({
   const [editingId, setEditingId] = useState(null);
   const [selectedExerciseForHistory, setSelectedExerciseForHistory] = useState(null);
   const [formError, setFormError] = useState('');
+  const [reorderItems, setReorderItems] = useState(null);
+  const [reorderError, setReorderError] = useState('');
+
+  // Same sequence as the Workout tab: both read the order saved on the workout tasks.
+  const sortedExercises = useMemo(() => sortExercisesByTaskOrder(exercises, tasks), [exercises, tasks]);
+  const reorderable = sortedExercises.filter((e) => e.taskIds.length > 0);
+
+  const handleSaveExerciseOrder = async (orderedIds) => {
+    setReorderItems(null);
+    setReorderError('');
+    const byId = new Map(reorderable.map((e) => [e.exercise.id, e]));
+    try {
+      await reorderExercisesInDb(orderedIds.map((id) => byId.get(id)).filter(Boolean));
+    } catch (err) {
+      console.error('Failed to reorder exercises:', err);
+      setReorderError("Couldn't save the new exercise order. Please try again.");
+    }
+  };
   const recoveredIdsRef = useRef(new Set());
 
   // Automatically recover any legacy workout tasks that don't yet have an entry in `exercises`.
@@ -462,7 +484,24 @@ export default function ExerciseManager({
           </div>
         </form>
 
-        <h2 className="font-display font-semibold text-[17px] text-ink mb-3">Configured Exercises</h2>
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <h2 className="font-display font-semibold text-[17px] text-ink m-0">Configured Exercises</h2>
+          {reorderable.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setReorderItems(reorderable.map((e) => ({ id: e.exercise.id, label: e.exercise.name })))}
+              className="flex-none inline-flex items-center gap-1.5 min-h-9 px-3 rounded-full border border-line bg-paper text-ink-soft hover:text-ink text-xs font-semibold transition active:scale-95"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" strokeWidth={2.1} />
+              Reorder
+            </button>
+          )}
+        </div>
+        {reorderError && (
+          <p className="mb-3 rounded-xl bg-coral-soft border border-coral/20 px-3.5 py-2.5 text-xs font-medium text-coral" role="alert">
+            {reorderError}
+          </p>
+        )}
 
         {exercises.length === 0 ? (
           <div className="bg-mist/30 border border-line rounded-2xl py-12 px-6 text-center text-ink-faint text-[13.5px]">
@@ -470,7 +509,7 @@ export default function ExerciseManager({
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            {exercises.map((ex) => (
+            {sortedExercises.map(({ exercise: ex }) => (
               <div
                 key={ex.id}
                 className="bg-paper border border-line rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs"
@@ -523,6 +562,16 @@ export default function ExerciseManager({
         </>
         )}
       </div>
+
+      {reorderItems && (
+        <ReorderModal
+          title="Reorder exercises"
+          note="The Workout tab follows this order."
+          items={reorderItems}
+          onSave={handleSaveExerciseOrder}
+          onClose={() => setReorderItems(null)}
+        />
+      )}
 
       <ModalShell
         isOpen={Boolean(selectedExerciseForHistory)}
