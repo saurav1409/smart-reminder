@@ -17,6 +17,8 @@ export async function exportBackupToExcel({
   exercisesList,
   medicines = [],
   medicineLogs = [],
+  projects = [],
+  projectItems = [],
 }) {
   const XLSX = await import('xlsx');
 
@@ -51,6 +53,8 @@ export async function exportBackupToExcel({
     XLSX.utils.json_to_sheet(templates.map((row) => toExcelRow(row, EXCEL_JSON_FIELDS.templates))),
     'Templates'
   );
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(projects), 'Projects');
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(projectItems), 'ProjectItems');
 
   XLSX.writeFile(workbook, `dayboard_backup_${formatLocalDate(new Date())}.xlsx`);
 }
@@ -74,6 +78,8 @@ export async function importBackupFromExcel(file, userId, onConfirm) {
   const importedMedicines = readSheet('Medicines', EXCEL_JSON_FIELDS.medicines);
   const importedMedicineLogs = readSheet('MedicineLogs');
   const importedTemplates = readSheet('Templates', EXCEL_JSON_FIELDS.templates);
+  const importedProjects = readSheet('Projects');
+  const importedProjectItems = readSheet('ProjectItems');
 
   if (
     importedTasks.length === 0 &&
@@ -81,7 +87,8 @@ export async function importBackupFromExcel(file, userId, onConfirm) {
     importedWatchlist.length === 0 &&
     importedExercises.length === 0 &&
     importedMedicines.length === 0 &&
-    importedTemplates.length === 0
+    importedTemplates.length === 0 &&
+    importedProjects.length === 0
   ) {
     return { status: 'empty' };
   }
@@ -99,6 +106,8 @@ export async function importBackupFromExcel(file, userId, onConfirm) {
       medicines: importedMedicines,
       medicineLogs: importedMedicineLogs,
       templates: importedTemplates,
+      projects: importedProjects,
+      projectItems: importedProjectItems,
     },
     (collectionName) => doc(collection(db, collectionName)).id,
     userId
@@ -114,6 +123,8 @@ export async function importBackupFromExcel(file, userId, onConfirm) {
     { sheet: 'Medicines', name: 'medicines' },
     { sheet: 'MedicineLogs', name: 'medicine_logs' },
     { sheet: 'Templates', name: 'templates' },
+    { sheet: 'Projects', name: 'projects' },
+    { sheet: 'ProjectItems', name: 'project_items' },
   ].filter(({ sheet }) => hasSheet(sheet));
 
   const deleteOps = [];

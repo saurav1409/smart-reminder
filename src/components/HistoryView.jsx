@@ -15,6 +15,7 @@ const KIND_FILTERS = [
   { id: 'note', label: '📝 Notes' },
   { id: 'workout', label: '⚡ Workouts' },
   { id: 'skill', label: '🎯 Skills' },
+  { id: 'project', label: '📁 Projects' },
 ];
 
 const KIND_META = {
@@ -22,18 +23,28 @@ const KIND_META = {
   note: { icon: '📝', label: 'Note', chip: 'bg-amber-50 text-amber-700 border-amber-200' },
   workout: { icon: '⚡', label: 'Workout', chip: 'bg-sky-50 text-sky-700 border-sky-200' },
   skill: { icon: '🎯', label: 'Skill', chip: 'bg-violet-50 text-violet-700 border-violet-200' },
+  project: { icon: '📁', label: 'Project', chip: 'bg-blue-50 text-blue-700 border-blue-200' },
 };
 
 const PAGE_SIZE = 120;
 
-export default function HistoryView({ allTasks = [], columnMeta = {} }) {
+export default function HistoryView({
+  allTasks = [],
+  projects = [],
+  projectItems = [],
+  columnMeta = {},
+  onOpenProject,
+}) {
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('all');
   const [year, setYear] = useState('all');
   const [focusTaskId, setFocusTaskId] = useState(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
 
-  const entries = useMemo(() => buildHistoryEntries(allTasks), [allTasks]);
+  const entries = useMemo(
+    () => buildHistoryEntries(allTasks, projects, projectItems),
+    [allTasks, projects, projectItems]
+  );
   const years = useMemo(() => getHistoryYears(entries), [entries]);
 
   const matched = useMemo(() => {
@@ -79,7 +90,7 @@ export default function HistoryView({ allTasks = [], columnMeta = {} }) {
           <p className="text-xs text-ink-faint font-mono mt-0.5">
             {hasFilter
               ? `${matched.length} of ${entries.length} entries`
-              : `${entries.length} things you did, newest first`}
+              : `${entries.length} things you did or saved, newest first`}
           </p>
         </div>
 
@@ -150,7 +161,7 @@ export default function HistoryView({ allTasks = [], columnMeta = {} }) {
         {summary.length > 0 && (
           <div className="mb-6">
             <p className="text-[11px] font-mono uppercase tracking-wide text-ink-faint mb-2">
-              {focusTask ? 'Showing one task · tap again to see all' : 'Matches by task · tap one to see only it'}
+              {focusTask ? 'Showing one match · tap again to see all' : 'Best matches · tap one to see only it'}
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {summary.slice(0, 6).map((s) => {
@@ -179,7 +190,7 @@ export default function HistoryView({ allTasks = [], columnMeta = {} }) {
               })}
             </div>
             {summary.length > 6 && !focusTask && (
-              <p className="mt-2 text-[11px] text-ink-faint">and {summary.length - 6} more tasks below</p>
+              <p className="mt-2 text-[11px] text-ink-faint">and {summary.length - 6} more below</p>
             )}
           </div>
         )}
@@ -211,7 +222,8 @@ export default function HistoryView({ allTasks = [], columnMeta = {} }) {
                 <ol className="flex flex-col gap-2">
                   {group.entries.map((entry) => {
                     const meta = KIND_META[entry.kind] || KIND_META.completed;
-                    const colMeta = columnMeta[entry.category] || columnMeta.today || {};
+                    const colMeta =
+                      entry.kind === 'project' ? {} : columnMeta[entry.category] || columnMeta.today || {};
                     return (
                       <li
                         key={entry.id}
@@ -247,6 +259,15 @@ export default function HistoryView({ allTasks = [], columnMeta = {} }) {
                               <span className="inline-flex items-center gap-1 rounded-full bg-mist border border-line px-2 py-0.5 text-[10.5px] font-semibold text-ink-soft">
                                 {colMeta.icon} {colMeta.title}
                               </span>
+                            )}
+                            {entry.kind === 'project' && onOpenProject && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenProject(entry.projectId)}
+                                className="rounded-full bg-mist border border-line px-2 py-0.5 text-[10.5px] font-semibold text-ink-soft hover:text-ink transition"
+                              >
+                                Open project
+                              </button>
                             )}
                             {entry.officerName && (
                               <span className="inline-flex items-center rounded-full bg-mist border border-line px-2 py-0.5 text-[10.5px] font-semibold text-ink-soft">

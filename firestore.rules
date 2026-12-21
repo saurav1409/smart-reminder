@@ -187,6 +187,31 @@ service cloud.firestore {
     //   - weightUnit: 'kg' | 'lb'; lengthUnit: 'cm' | 'in'
     //   - goals: map | null (optional, <= 8 keys, metric key -> number)
     //
+    // Collection: projects (long-term ideas, e.g. a new flat)
+    // Document ID: auto-generated
+    // Queries: where('userId', '==', user.uid)
+    // Fields:
+    //   - userId: string (required, immutable, == request.auth.uid)
+    //   - name: string (required, 1..120 chars)
+    //   - emoji: string | null (optional, <= 16 chars)
+    //   - description: string | null (optional, <= 1000 chars)
+    //   - createdAt: number | timestamp | null | '' (optional, immutable on update)
+    //   - updatedAt: number | timestamp | null | '' (optional)
+    //
+    // Collection: project_items
+    // Document ID: auto-generated
+    // Queries: where('userId', '==', user.uid)
+    // Fields:
+    //   - userId: string (required, immutable, == request.auth.uid)
+    //   - projectId: string (required, immutable, 1..128 chars)
+    //   - kind: string (required, enum: 'idea' | 'check' | 'link')
+    //   - text: string (required, 1..2000 chars)
+    //   - url: string | null (optional, <= 2048 chars, blocks javascript:/data:/vbscript:)
+    //   - done: bool | null | '' (optional, checklist lines)
+    //   - doneDate: string | null (optional, YYYY-MM-DD or '')
+    //   - createdAt: number | timestamp | null | '' (optional, immutable on update)
+    //   - updatedAt: number | timestamp | null | '' (optional)
+    //
     // Collection: user_rewards
     // Document ID: {uid} (must equal request.auth.uid)
     // Access: owner read, create, update; delete denied
@@ -698,6 +723,31 @@ service cloud.firestore {
         (data.get('goals', null) == null || (data.goals is map && data.goals.size() <= 8));
     }
 
+    function isValidProject(data) {
+      return data.keys().hasOnly(['userId', 'name', 'emoji', 'description', 'createdAt', 'updatedAt']) &&
+        validString(data.userId, 1, 128) &&
+        validString(data.name, 1, 120) &&
+        wlStr(data.get('emoji', null), 16) &&
+        wlStr(data.get('description', null), 1000) &&
+        wlTime(data.get('createdAt', null)) &&
+        wlTime(data.get('updatedAt', null));
+    }
+
+    function isValidProjectItem(data) {
+      return data.keys().hasOnly([
+          'userId', 'projectId', 'kind', 'text', 'url', 'done', 'doneDate', 'createdAt', 'updatedAt'
+        ]) &&
+        validString(data.userId, 1, 128) &&
+        validString(data.projectId, 1, 128) &&
+        data.kind in ['idea', 'check', 'link'] &&
+        validString(data.text, 1, 2000) &&
+        isSafeOptionalUrl(data) &&
+        isOptionalBool(data, 'done') &&
+        isOptionalDateString(data, 'doneDate') &&
+        wlTime(data.get('createdAt', null)) &&
+        wlTime(data.get('updatedAt', null));
+    }
+
     function isValidDailyChallenges(dc) {
       return dc is map &&
         dc.keys().hasOnly(['date', 'completedCount', 'target', 'claimed']) &&
@@ -1021,6 +1071,30 @@ service cloud.firestore {
         uidNotModified() &&
         areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
         isValidBodyMetric(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /projects/{projectId} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() &&
+        uidUnchanged() &&
+        isValidProject(request.resource.data);
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+        isValidProject(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /project_items/{itemId} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() &&
+        uidUnchanged() &&
+        isValidProjectItem(request.resource.data);
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['userId', 'projectId', 'createdAt']) &&
+        isValidProjectItem(request.resource.data);
       allow delete: if isDocOwner();
     }
 

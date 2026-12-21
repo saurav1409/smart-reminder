@@ -5,6 +5,7 @@ import {
   History,
   Clapperboard,
   Dumbbell,
+  FolderHeart,
   Layers,
   LayoutGrid,
   LayoutTemplate,
@@ -23,6 +24,7 @@ const NAV_ITEMS = [
   { view: 'completed', Icon: CheckCircle2, label: 'Completed' },
   { view: 'history', Icon: History, label: 'History' },
   { view: 'all', Icon: Layers, label: 'All Tasks' },
+  { view: 'projects', Icon: FolderHeart, label: 'Projects' },
   { view: 'links', Icon: Bookmark, label: 'Links & Shop' },
   { view: 'watchlist', Icon: Clapperboard, label: 'Watchlist' },
   { view: 'templates', Icon: LayoutTemplate, label: 'Templates' },
@@ -65,7 +67,7 @@ export default function Sidebar({
         onClick={() => handleSelectView('board')}
         title="Dayboard"
         aria-label="Go to Dayboard"
-        className={`w-11 h-11 rounded-2xl flex items-center justify-center text-white font-display font-extrabold text-sm mb-5 [@media(max-height:760px)]:mb-3 flex-none shadow-sm transition-transform hover:scale-105 active:scale-95 cursor-pointer ${labeled ? 'ml-1' : ''}`}
+        className={`w-11 h-11 rounded-2xl flex items-center justify-center text-white font-display font-extrabold text-sm mb-5 [@media(max-height:820px)]:mb-3 flex-none shadow-sm transition-transform hover:scale-105 active:scale-95 cursor-pointer ${labeled ? 'ml-1' : ''}`}
         style={{
           backgroundColor: activeTabMeta.themeColor,
           boxShadow: `0 6px 16px -4px ${activeTabMeta.themeColor}88`,
@@ -78,7 +80,7 @@ export default function Sidebar({
         )}
       </button>
 
-      <div className={`flex flex-col gap-1.5 [@media(max-height:760px)]:gap-0.5 flex-1 ${labeled ? 'items-stretch' : 'items-center'}`}>
+      <div className={`flex flex-col gap-1.5 [@media(max-height:820px)]:gap-0.5 flex-1 ${labeled ? 'items-stretch' : 'items-center'}`}>
         {NAV_ITEMS.map(({ view, Icon, label }) => {
           const isActive = currentView === view;
           return (
@@ -86,7 +88,7 @@ export default function Sidebar({
               <button
                 type="button"
                 onClick={() => handleSelectView(view)}
-                className={`${labeled ? 'w-full h-11 px-3 justify-start gap-3' : 'w-11 h-11 [@media(max-height:760px)]:w-10 [@media(max-height:760px)]:h-10 justify-center'} rounded-2xl flex items-center transition-all duration-200 relative cursor-pointer active:scale-95 ${
+                className={`${labeled ? 'w-full h-11 px-3 justify-start gap-3' : 'w-11 h-11 [@media(max-height:820px)]:w-10 [@media(max-height:820px)]:h-10 justify-center'} rounded-2xl flex items-center transition-all duration-200 relative cursor-pointer active:scale-95 ${
                   isActive
                     ? 'bg-violet-soft text-violet shadow-xs scale-[1.03]'
                     : 'text-ink-faint hover:bg-mist/80 hover:text-ink'
@@ -119,7 +121,7 @@ export default function Sidebar({
         })}
       </div>
 
-      <div className={`flex flex-col gap-1.5 [@media(max-height:760px)]:gap-0.5 pt-3 border-t border-line/70 ${labeled ? 'items-stretch' : 'items-center'}`}>
+      <div className={`flex flex-col gap-1.5 [@media(max-height:820px)]:gap-0.5 pt-3 border-t border-line/70 ${labeled ? 'items-stretch' : 'items-center'}`}>
         <AccountButton
           user={user}
           skyPrefs={skyPrefs}
@@ -140,7 +142,7 @@ export default function Sidebar({
     <>
       {/* Desktop Floating Frosted-Glass Dock */}
       <div className="hidden sm:flex flex-none sticky top-0 h-screen py-4 pl-3.5 pr-1 z-30 pointer-events-none">
-        <aside className="board-glass pointer-events-auto flex flex-col items-center w-[72px] py-4 [@media(max-height:760px)]:py-2.5 gap-1 rounded-[28px] border border-line/80 shadow-lg overflow-visible">
+        <aside className="board-glass pointer-events-auto flex flex-col items-center w-[72px] py-4 [@media(max-height:820px)]:py-2.5 gap-1 rounded-[28px] border border-line/80 shadow-lg overflow-visible">
           {renderNav(false)}
         </aside>
       </div>

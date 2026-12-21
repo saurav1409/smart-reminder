@@ -1,5 +1,5 @@
 import { formatCompactWorkoutPreview, getWorkoutLogs } from './workoutUtils.js';
-import { parseLocalDate } from './dateUtils.js';
+import { formatLocalDate, parseLocalDate } from './dateUtils.js';
 
 /**
  * Searchable history: one dated entry per thing Pratibha did.
@@ -9,12 +9,14 @@ import { parseLocalDate } from './dateUtils.js';
  *  - 'note'      : a dated progress note on a task
  *  - 'workout'   : a logged workout session
  *  - 'skill'     : a logged skill session (hours)
+ *  - 'project'   : an idea, checklist line or link saved in a project (dated the day it was
+ *                  ticked off, otherwise the day it was saved)
  *
  * Completion dates come from `completedDates` (every day a task was ticked,
  * recurring occurrences included) plus `completedDate` (the latest one).
  */
 
-export const HISTORY_KINDS = ['completed', 'note', 'workout', 'skill'];
+export const HISTORY_KINDS = ['completed', 'note', 'workout', 'skill', 'project'];
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isDateKey = (value) => typeof value === 'string' && DATE_RE.test(value);
@@ -68,14 +70,42 @@ export function describeWorkoutLog(log) {
   return parts.join(' · ');
 }
 
+const PROJECT_ITEM_LABELS = { idea: 'Idea saved', check: 'On the checklist', link: 'Link saved' };
+
+function buildProjectEntries(projects, projectItems) {
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  return projectItems.flatMap((item) => {
+    const project = byId.get(item.projectId);
+    if (!project) return [];
+    const ticked = Boolean(item.done) && isDateKey(item.doneDate);
+    const savedAt = Number(item.createdAt) || 0;
+    if (!ticked && !savedAt) return [];
+    return [
+      {
+        id: `${item.id}:project`,
+        taskId: item.id,
+        projectId: project.id,
+        kind: 'project',
+        date: ticked ? item.doneDate : formatLocalDate(new Date(savedAt)),
+        title: String(item.text || '').trim() || 'Untitled',
+        parentTitle: project.name || '',
+        category: '',
+        officerName: '',
+        detail: ticked ? 'Checked off' : PROJECT_ITEM_LABELS[item.kind] || '',
+        searchText: [project.name, item.url].filter(Boolean).join(' '),
+      },
+    ];
+  });
+}
+
 /**
  * Builds the full history, newest first.
  * Deleted tasks (Trash) are left out. Subtasks carry their parent's title.
  */
-export function buildHistoryEntries(tasks = []) {
+export function buildHistoryEntries(tasks = [], projects = [], projectItems = []) {
   const list = Array.isArray(tasks) ? tasks.filter(Boolean) : [];
   const byId = new Map(list.map((t) => [t.id, t]));
-  const entries = [];
+  const entries = buildProjectEntries(projects, projectItems);
 
   list.forEach((task) => {
     if (task.isDeleted) return;
@@ -148,7 +178,7 @@ export function buildHistoryEntries(tasks = []) {
     }
   });
 
-  const kindOrder = { completed: 0, workout: 1, skill: 2, note: 3 };
+  const kindOrder = { completed: 0, workout: 1, skill: 2, note: 3, project: 4 };
   return entries.sort(
     (a, b) =>
       b.date.localeCompare(a.date) ||

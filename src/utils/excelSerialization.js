@@ -42,7 +42,7 @@ const makeDoseKey = (medicineId, dateStr, hhmm) =>
  * into fresh Firestore documents so subtasks, workouts, and medicine logs stay linked.
  */
 export function remapImportedCollections(
-  { tasks = [], exercises = [], links = [], watchlist = [], medicines = [], medicineLogs = [], templates = [] },
+  { tasks = [], exercises = [], links = [], watchlist = [], medicines = [], medicineLogs = [], templates = [], projects = [], projectItems = [] },
   allocateId,
   userId
 ) {
@@ -120,7 +120,28 @@ export function remapImportedCollections(
     return { id: allocateId('templates'), data: { ...rest, userId } };
   });
 
+  const projectIdMap = new Map();
+  const remappedProjects = projects.map((row) => {
+    const { id: oldId, ...rest } = row;
+    const newId = allocateId('projects');
+    if (oldId) projectIdMap.set(String(oldId), newId);
+    return { id: newId, data: { ...rest, userId } };
+  });
+
+  // Items whose project isn't in the backup would be unreachable, so they are left out.
+  const remappedProjectItems = projectItems
+    .filter((row) => projectIdMap.has(String(row.projectId)))
+    .map((row) => {
+      const { id: _oldId, ...rest } = row;
+      return {
+        id: allocateId('project_items'),
+        data: { ...rest, projectId: projectIdMap.get(String(rest.projectId)), userId },
+      };
+    });
+
   return {
+    projects: remappedProjects,
+    project_items: remappedProjectItems,
     tasks: remappedTasks,
     exercises: remappedExercises,
     links_and_lists: remappedLinks,

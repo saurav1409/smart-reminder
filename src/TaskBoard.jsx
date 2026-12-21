@@ -191,6 +191,7 @@ const MedicineManager = lazy(() => import('./components/MedicineManager'));
 const RewardsDashboard = lazy(() => import('./components/RewardsDashboard'));
 const LinksView = lazy(() => import('./components/LinksView'));
 const WatchlistView = lazy(() => import('./components/WatchlistView'));
+const ProjectsView = lazy(() => import('./components/ProjectsView'));
 const AparReportModal = lazy(() => import('./components/AparReportModal'));
 const MorningBriefingModal = lazy(() => import('./components/MorningBriefingModal'));
 
@@ -264,6 +265,10 @@ export default function TaskBoard({ user }) {
   const [currentDate, setCurrentDate] = useState(() => formatLocalDate(new Date()));
   const [linksAndLists, setLinksAndLists] = useState([]);
   const [watchlist, setWatchlist] = useState([]);
+  const [projects, setProjects] = useState([]);
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
+  const [projectItems, setProjectItems] = useState([]);
+  const [openProjectId, setOpenProjectId] = useState(null);
   const [bodyDocs, setBodyDocs] = useState([]);
   const [bodyDocsLoaded, setBodyDocsLoaded] = useState(false);
   const [exercisesList, setExercisesList] = useState([]);
@@ -484,6 +489,19 @@ export default function TaskBoard({ user }) {
       (snap) => setWatchlist(toList(snap)),
       (err) => console.error('watchlist listener:', err)
     );
+    const unsubProjects = onSnapshot(
+      query(collection(db, 'projects'), where('userId', '==', user.uid)),
+      (snap) => {
+        setProjects(toList(snap));
+        setProjectsLoaded(true);
+      },
+      (err) => console.error('projects listener:', err)
+    );
+    const unsubProjectItems = onSnapshot(
+      query(collection(db, 'project_items'), where('userId', '==', user.uid)),
+      (snap) => setProjectItems(toList(snap)),
+      (err) => console.error('project items listener:', err)
+    );
     const unsubBody = onSnapshot(
       query(collection(db, 'body_metrics'), where('userId', '==', user.uid)),
       (snap) => {
@@ -529,6 +547,8 @@ export default function TaskBoard({ user }) {
       unsubTasks();
       unsubLinks();
       unsubWatchlist();
+      unsubProjects();
+      unsubProjectItems();
       unsubBody();
       unsubEx();
       unsubOfficers();
@@ -908,6 +928,8 @@ export default function TaskBoard({ user }) {
         exercisesList,
         medicines,
         medicineLogs,
+        projects,
+        projectItems,
       });
       showToast('Excel backup downloaded');
     } catch (err) {
@@ -2623,7 +2645,7 @@ export default function TaskBoard({ user }) {
     return first || '';
   }, [user]);
 
-  const currentPageBg = ['links', 'watchlist', 'habits', 'completed', 'history', 'all', 'trash', 'exercises', 'medicines'].includes(
+  const currentPageBg = ['links', 'projects', 'watchlist', 'habits', 'completed', 'history', 'all', 'trash', 'exercises', 'medicines'].includes(
     currentView
   )
     ? 'bg-[#F4F6F9]'
@@ -3512,6 +3534,18 @@ export default function TaskBoard({ user }) {
 
               {currentView === 'links' && <LinksView user={user} linksAndLists={linksAndLists} />}
 
+              {currentView === 'projects' && (
+                <ProjectsView
+                  user={user}
+                  projects={projects}
+                  items={projectItems}
+                  loaded={projectsLoaded}
+                  openProjectId={openProjectId}
+                  onOpenProject={setOpenProjectId}
+                  showToast={showToast}
+                />
+              )}
+
               {currentView === 'watchlist' && <WatchlistView user={user} watchlist={watchlist} />}
 
               {currentView === 'templates' && (
@@ -3670,7 +3704,16 @@ export default function TaskBoard({ user }) {
             )}
 
             {currentView === 'history' && (
-              <HistoryView allTasks={tasks} columnMeta={COLUMN_META} />
+              <HistoryView
+                allTasks={tasks}
+                projects={projects}
+                projectItems={projectItems}
+                columnMeta={COLUMN_META}
+                onOpenProject={(projectId) => {
+                  setOpenProjectId(projectId);
+                  setCurrentView('projects');
+                }}
+              />
             )}
 
             {currentView === 'trash' && (
