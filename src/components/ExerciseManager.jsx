@@ -1,11 +1,12 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpDown } from 'lucide-react';
+import { ArrowUpDown, Sparkles } from 'lucide-react';
 import { db } from '../firebase';
 import { addDoc, collection, deleteDoc, doc, updateDoc, writeBatch } from 'firebase/firestore';
 import { formatLocalDate, getSelectedWeekdays, WEEKDAYS_MONDAY_FIRST as WEEKDAYS } from '../utils/dateUtils';
 import { EXERCISES_TAB_KEY } from '../utils/bodyMetricsUtils';
 import ModalShell from './ModalShell';
 import ReorderModal from './ReorderModal';
+import WorkoutExportModal from './WorkoutExportModal';
 import { sortExercisesByTaskOrder } from '../utils/reorderUtils';
 import { reorderExercisesInDb } from '../services/taskService';
 
@@ -57,6 +58,7 @@ export default function ExerciseManager({
   const [formError, setFormError] = useState('');
   const [reorderItems, setReorderItems] = useState(null);
   const [reorderError, setReorderError] = useState('');
+  const [exportOpen, setExportOpen] = useState(false);
 
   // Same sequence as the Workout tab: both read the order saved on the workout tasks.
   const sortedExercises = useMemo(() => sortExercisesByTaskOrder(exercises, tasks), [exercises, tasks]);
@@ -484,8 +486,16 @@ export default function ExerciseManager({
           </div>
         </form>
 
-        <div className="flex items-center justify-between gap-3 mb-3">
-          <h2 className="font-display font-semibold text-[17px] text-ink m-0">Configured Exercises</h2>
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <h2 className="font-display font-semibold text-[17px] text-ink m-0 mr-auto">Configured Exercises</h2>
+          <button
+            type="button"
+            onClick={() => setExportOpen(true)}
+            className="flex-none inline-flex items-center gap-1.5 min-h-9 px-3 rounded-full bg-violet-soft text-violet hover:brightness-95 text-xs font-semibold transition active:scale-95"
+          >
+            <Sparkles className="w-3.5 h-3.5" strokeWidth={2.1} />
+            Export for AI
+          </button>
           {reorderable.length > 1 && (
             <button
               type="button"
@@ -562,6 +572,15 @@ export default function ExerciseManager({
         </>
         )}
       </div>
+
+      {exportOpen && (
+        <WorkoutExportModal
+          tasks={tasks}
+          exercises={exercises}
+          bodyDocs={bodyDocs}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
 
       {reorderItems && (
         <ReorderModal
