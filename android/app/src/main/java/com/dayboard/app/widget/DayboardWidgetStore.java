@@ -169,6 +169,26 @@ public final class DayboardWidgetStore {
         prefs(context).edit().putString(KEY_PENDING_LAUNCH, obj.toString()).apply();
     }
 
+    public static void savePendingShareLaunchAction(Context context, String sharedText, String sharedSubject) {
+        if ((sharedText == null || sharedText.trim().isEmpty())
+                && (sharedSubject == null || sharedSubject.trim().isEmpty())) {
+            return;
+        }
+        JSONObject obj = new JSONObject();
+        try {
+            obj.put("action", "share_watchlist");
+            obj.put("tab", "watchlist");
+            if (sharedText != null && !sharedText.trim().isEmpty()) {
+                obj.put("sharedText", sharedText.trim());
+            }
+            if (sharedSubject != null && !sharedSubject.trim().isEmpty()) {
+                obj.put("sharedSubject", sharedSubject.trim());
+            }
+            obj.put("at", System.currentTimeMillis());
+        } catch (JSONException ignored) {}
+        prefs(context).edit().putString(KEY_PENDING_LAUNCH, obj.toString()).apply();
+    }
+
     public static JSONObject consumePendingLaunchAction(Context context) {
         SharedPreferences sp = prefs(context);
         String raw = sp.getString(KEY_PENDING_LAUNCH, null);

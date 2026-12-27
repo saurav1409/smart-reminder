@@ -271,6 +271,7 @@ export default function TaskBoard({ user }) {
   const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [projectItems, setProjectItems] = useState([]);
   const [openProjectId, setOpenProjectId] = useState(null);
+  const [pendingShareLink, setPendingShareLink] = useState(null);
   const [bodyDocs, setBodyDocs] = useState([]);
   const [bodyDocsLoaded, setBodyDocsLoaded] = useState(false);
   const [exercisesList, setExercisesList] = useState([]);
@@ -2150,6 +2151,16 @@ export default function TaskBoard({ user }) {
     onWidgetLaunchAction: (launchAction) => {
       const action = launchAction?.action;
       const tab = launchAction?.tab;
+      if (action === 'share_watchlist') {
+        setPendingShareLink({
+          sharedText: launchAction?.sharedText || '',
+          sharedSubject: launchAction?.sharedSubject || '',
+          url: launchAction?.url || '',
+          at: launchAction?.at || Date.now(),
+        });
+        setCurrentView('watchlist');
+        return;
+      }
       if (action === 'briefing') {
         setCurrentView('board');
         setIsBriefingOpen(true);
@@ -3554,7 +3565,14 @@ export default function TaskBoard({ user }) {
                 />
               )}
 
-              {currentView === 'watchlist' && <WatchlistView user={user} watchlist={watchlist} />}
+              {currentView === 'watchlist' && (
+                <WatchlistView
+                  user={user}
+                  watchlist={watchlist}
+                  pendingShareLink={pendingShareLink}
+                  onConsumeShareLink={() => setPendingShareLink(null)}
+                />
+              )}
 
               {currentView === 'templates' && (
                 <TemplateManager

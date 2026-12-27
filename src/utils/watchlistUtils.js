@@ -674,3 +674,61 @@ export const buildGeminiWatchlistExport = (items = []) => {
 
   return lines.join('\n');
 };
+
+export const isInstagramUrl = (rawUrl) => {
+  const safe = normalizeWatchlistUrl(rawUrl);
+  if (!safe) return false;
+  try {
+    const host = new URL(safe).hostname.toLowerCase();
+    return host === 'instagram.com' || host.endsWith('.instagram.com') || host === 'instagr.am';
+  } catch {
+    return false;
+  }
+};
+
+export const cleanSharedUrl = (rawUrl) => {
+  const safe = normalizeWatchlistUrl(rawUrl);
+  if (!safe) return '';
+  try {
+    const parsed = new URL(safe);
+    ['igsh', 'igshid', 'utm_source', 'utm_medium', 'utm_campaign', 'fbclid'].forEach((param) => {
+      parsed.searchParams.delete(param);
+    });
+    return parsed.toString();
+  } catch {
+    return safe;
+  }
+};
+
+export const extractSharePayload = ({ sharedText = '', sharedSubject = '', url = '' } = {}) => {
+  const combined = [url, sharedText, sharedSubject].filter(Boolean).join(' ').trim();
+  const urlMatch = combined.match(/https?:\/\/[^\s<>"']+/i);
+  const extractedUrl = urlMatch ? cleanSharedUrl(urlMatch[0].replace(/[),.!?;:]+$/, '')) : '';
+  const instagram = isInstagramUrl(extractedUrl);
+
+  const stripBoilerplate = (value) =>
+    String(value || '')
+      .replace(/https?:\/\/[^\s<>"']+/gi, ' ')
+      .replace(/watch this (?:reel|video|post) on instagram/gi, ' ')
+      .replace(/check out this (?:reel|video|post) on instagram/gi, ' ')
+      .replace(/see this instagram (?:reel|post|photo) by @?[\w.]+/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const subjectClean = stripBoilerplate(sharedSubject);
+  const textClean = stripBoilerplate(sharedText);
+  const suggestedTitle = subjectClean && subjectClean.length <= 120
+    ? subjectClean
+    : textClean && textClean.length <= 120
+      ? textClean
+      : '';
+  const suggestedNote = textClean && textClean !== suggestedTitle ? textClean.slice(0, 500) : '';
+
+  return {
+    url: extractedUrl,
+    isInstagram: instagram,
+    suggestedTitle,
+    suggestedNote,
+    suggestedPlatform: instagram ? 'Instagram' : '',
+  };
+};

@@ -35,6 +35,7 @@ import {
   clampEpisode,
   clampProgressToSeasonEpisodes,
   clampSeason,
+  extractSharePayload,
   filterWatchlistItems,
   findExistingWatchItem,
   formatEpisodeProgress,
@@ -50,6 +51,7 @@ import {
   getWatchStatusLabel,
   getDistinctPlatforms,
   isArchivedWatchItem,
+  isInstagramUrl,
   needsReleaseDateLookup,
   MAX_EPISODE,
   MAX_SEASON,
@@ -123,7 +125,12 @@ function PosterThumb({
   );
 }
 
-export default function WatchlistView({ user, watchlist = [] }) {
+export default function WatchlistView({
+  user,
+  watchlist = [],
+  pendingShareLink = null,
+  onConsumeShareLink,
+}) {
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [mediaType, setMediaType] = useState('Movie');
@@ -161,6 +168,23 @@ export default function WatchlistView({ user, watchlist = [] }) {
   const [imdbCandidates, setImdbCandidates] = useState([]);
   const [isSearchingCandidates, setIsSearchingCandidates] = useState(false);
   const [candidateSearchError, setCandidateSearchError] = useState('');
+  const [shareDraft, setShareDraft] = useState(null);
+  const [isSavingShare, setIsSavingShare] = useState(false);
+
+  useEffect(() => {
+    if (!pendingShareLink) return;
+    const parsed = extractSharePayload(pendingShareLink);
+    setShareDraft({
+      mediaType: 'Movie',
+      title: parsed.suggestedTitle,
+      author: '',
+      platform: parsed.suggestedPlatform || '',
+      notes: parsed.suggestedNote || '',
+      url: parsed.url || '',
+      isInstagram: parsed.isInstagram,
+    });
+    onConsumeShareLink?.();
+  }, [pendingShareLink, onConsumeShareLink]);
 
   // Archived = titles moved out by the old "Clear watched" button. They now simply count as watched.
   const { active: activeItems, archived: archivedItems } = useMemo(
@@ -396,6 +420,96 @@ export default function WatchlistView({ user, watchlist = [] }) {
       setUrl('');
     } finally {
       setIsAdding(false);
+    }
+  };
+
+  const handleSaveShareDraft = async (e) => {
+    e.preventDefault();
+    if (!shareDraft || !user || isSavingShare) return;
+    const cleanTitle = String(shareDraft.title || '').trim();
+    if (!cleanTitle) return;
+
+    const selectedType = normalizeMediaType({ mediaType: shareDraft.mediaType });
+    const existing = findExistingWatchItem(watchlist, {
+      title: cleanTitle,
+      imdbId: selectedType === 'Book' ? '' : extractImdbId(shareDraft.url) || extractImdbId(cleanTitle),
+      mediaType: selectedType,
+    });
+    if (existing) {
+      await handleExistingTitle(existing);
+      setShareDraft(null);
+      setActiveMediaTab(selectedType);
+      setMediaType(selectedType);
+      return;
+    }
+
+    setIsSavingShare(true);
+    try {
+      let omdb = null;
+      let bookMeta = null;
+      if (selectedType === 'Book') {
+        try {
+          bookMeta = await fetchBookMetadata(cleanTitle, String(shareDraft.author || '').trim());
+        } catch {
+          // Offline or Open Library unreachable
+        }
+      } else {
+        try {
+          omdb = await fetchOmdbMetadata({
+            title: cleanTitle,
+            mediaType: selectedType,
+            url: String(shareDraft.url || '').trim(),
+          });
+        } catch {
+          // Offline or OMDb unreachable
+        }
+      }
+
+      const finalTitle =
+        selectedType === 'Book'
+          ? bookMeta?.title || cleanTitle
+          : omdb?.matchedTitle || cleanTitle;
+
+      let seasonEpisodes = null;
+      if (selectedType === 'Show' && omdb?.imdbId) {
+        try {
+          seasonEpisodes = await fetchOmdbSeasonEpisodeCounts(omdb.imdbId);
+        } catch {
+          // Ignore season fetch failures
+        }
+      }
+
+      await addDoc(collection(db, 'watchlist'), {
+        title: finalTitle,
+        mediaType: selectedType,
+        ...(selectedType === 'Book'
+          ? { author: String(shareDraft.author || '').trim() || bookMeta?.author || '' }
+          : {}),
+        status: 'To Watch',
+        platform: String(shareDraft.platform || '').trim(),
+        progress: '',
+        notes: String(shareDraft.notes || '').trim(),
+        url: String(shareDraft.url || '').trim() || bookMeta?.url || '',
+        rating: 0,
+        userRating: 0,
+        imdbId: omdb?.imdbId || '',
+        imdbRating: omdb?.imdbRating ?? null,
+        releaseYear: omdb?.releaseYear || bookMeta?.releaseYear || '',
+        releaseDate: omdb?.releaseDate || '',
+        genre: omdb?.genre || bookMeta?.genre || '',
+        plot: omdb?.plot || bookMeta?.plot || '',
+        posterUrl: omdb?.posterUrl || bookMeta?.posterUrl || '',
+        ...(Array.isArray(seasonEpisodes) ? { seasonEpisodes } : {}),
+        userId: user.uid,
+        createdAt: Date.now(),
+        watchedAt: null,
+      });
+
+      setActiveMediaTab(selectedType);
+      setMediaType(selectedType);
+      setShareDraft(null);
+    } finally {
+      setIsSavingShare(false);
     }
   };
 
@@ -1222,7 +1336,7 @@ export default function WatchlistView({ user, watchlist = [] }) {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet hover:underline"
                   >
-                    <span>Open link</span>
+                    <span>{isInstagramUrl(safeHref) ? 'Open Instagram' : 'Open link'}</span>
                     <ExternalLink className="w-3 h-3" />
                   </a>
                 )}
@@ -2197,6 +2311,169 @@ export default function WatchlistView({ user, watchlist = [] }) {
                   className="flex-1 py-2.5 bg-violet text-white rounded-xl text-sm font-semibold active:scale-95 transition cursor-pointer"
                 >
                   Save
+                </button>
+              </div>
+            </form>
+          </>
+        )}
+      </ModalShell>
+
+      <ModalShell
+        isOpen={Boolean(shareDraft)}
+        onClose={() => !isSavingShare && setShareDraft(null)}
+        ariaLabel="Save shared link to watchlist"
+        maxWidthClass="max-w-md"
+        cardClassName="max-h-[90vh] overflow-y-auto"
+      >
+        {shareDraft && (
+          <>
+            <div className="flex items-start justify-between gap-3 pb-3 mb-4 border-b border-line">
+              <div>
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-violet-soft text-violet font-bold mb-1">
+                  {shareDraft.isInstagram ? 'Instagram Share' : 'Shared Link'}
+                </span>
+                <h3 className="font-display font-bold text-lg text-ink m-0">Save to Watchlist</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => !isSavingShare && setShareDraft(null)}
+                className="w-8 h-8 rounded-full bg-mist text-ink-faint hover:text-ink flex items-center justify-center font-bold cursor-pointer"
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveShareDraft} className="space-y-3.5">
+              <div>
+                <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-ink-faint mb-1.5">
+                  Save As
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {MEDIA_TYPES.map((type) => {
+                    const active = shareDraft.mediaType === type;
+                    const Icon = type === 'Book' ? BookOpen : type === 'Show' ? Tv : Film;
+                    return (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() =>
+                          setShareDraft((prev) => ({
+                            ...prev,
+                            mediaType: type,
+                          }))
+                        }
+                        className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                          active
+                            ? 'bg-violet text-white border-violet shadow-xs'
+                            : 'bg-mist/60 text-ink-soft border-line hover:text-ink'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        <span>{type === 'Show' ? 'TV Show' : type}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-ink-faint mb-1">
+                  Title *
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  required
+                  maxLength={300}
+                  value={shareDraft.title}
+                  onChange={(e) => setShareDraft((prev) => ({ ...prev, title: e.target.value }))}
+                  placeholder={
+                    shareDraft.mediaType === 'Book'
+                      ? 'Book title from the reel...'
+                      : shareDraft.mediaType === 'Show'
+                        ? 'TV show title from the reel...'
+                        : 'Movie title from the reel...'
+                  }
+                  className="w-full bg-mist border border-line rounded-xl px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-violet"
+                />
+              </div>
+
+              {shareDraft.mediaType === 'Book' && (
+                <div>
+                  <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-ink-faint mb-1">
+                    Author (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={shareDraft.author}
+                    onChange={(e) => setShareDraft((prev) => ({ ...prev, author: e.target.value }))}
+                    placeholder="e.g. James Clear"
+                    className="w-full bg-mist border border-line rounded-xl px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-violet"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-ink-faint mb-1">
+                    {shareDraft.mediaType === 'Book' ? 'Format / Source' : 'Platform / Source'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    list="watchlist-platforms"
+                    value={shareDraft.platform}
+                    onChange={(e) => setShareDraft((prev) => ({ ...prev, platform: e.target.value }))}
+                    placeholder={shareDraft.isInstagram ? 'Instagram' : 'e.g. Netflix, Kindle'}
+                    className="w-full bg-mist border border-line rounded-xl px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-violet"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-ink-faint mb-1">
+                    Notes
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={1000}
+                    value={shareDraft.notes}
+                    onChange={(e) => setShareDraft((prev) => ({ ...prev, notes: e.target.value }))}
+                    placeholder="Optional note..."
+                    className="w-full bg-mist border border-line rounded-xl px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-violet"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-ink-faint mb-1">
+                  Shared Link
+                </label>
+                <input
+                  type="text"
+                  maxLength={2048}
+                  value={shareDraft.url}
+                  onChange={(e) => setShareDraft((prev) => ({ ...prev, url: e.target.value }))}
+                  placeholder="https://www.instagram.com/reel/..."
+                  className="w-full bg-mist border border-line rounded-xl px-3.5 py-2.5 text-xs font-mono text-ink focus:outline-none focus:border-violet"
+                />
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={isSavingShare}
+                  onClick={() => setShareDraft(null)}
+                  className="flex-1 py-2.5 bg-mist rounded-xl text-sm font-semibold text-ink active:scale-95 transition cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingShare || !shareDraft.title.trim()}
+                  className="flex-1 py-2.5 bg-violet text-white rounded-xl text-sm font-semibold active:scale-95 transition cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingShare ? 'Saving...' : 'Save to Watchlist'}
                 </button>
               </div>
             </form>

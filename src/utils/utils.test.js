@@ -126,8 +126,10 @@ import {
   getShowNotices,
   buildGeminiWatchlistExport,
   clampProgressToSeasonEpisodes,
+  extractSharePayload,
   getSeasonMaxEpisodes,
   getWatchStatusLabel,
+  isInstagramUrl,
   normalizeMediaType,
   normalizeSeasonEpisodes,
 } from './watchlistUtils.js';
@@ -2465,4 +2467,22 @@ test('weekly recap adds up timed sessions and counts untimed days separately', (
   const recap = buildWeeklyWorkoutRecap(tasks, '2026-12-20');
   assert.equal(recap.minutes, 35);
   assert.equal(recap.untimedDays, 1);
+});
+
+test('extractSharePayload parses Instagram reel share text and cleans tracking params', () => {
+  const parsed = extractSharePayload({
+    sharedText: 'Watch this reel on Instagram https://www.instagram.com/reel/C8abcXYZ/?igsh=MzRlODBiNWFlZA==&utm_source=ig_web_copy_link',
+  });
+  assert.equal(parsed.isInstagram, true);
+  assert.equal(parsed.url, 'https://www.instagram.com/reel/C8abcXYZ/');
+  assert.equal(parsed.suggestedPlatform, 'Instagram');
+  assert.equal(parsed.suggestedTitle, '');
+
+  const withCaption = extractSharePayload({
+    sharedText: 'Dune Part Two review https://instagram.com/p/XYZ123/?igsh=abc',
+  });
+  assert.equal(withCaption.isInstagram, true);
+  assert.equal(withCaption.suggestedTitle, 'Dune Part Two review');
+  assert.equal(isInstagramUrl('https://www.instagram.com/reel/C8abcXYZ/'), true);
+  assert.equal(isInstagramUrl('https://www.imdb.com/title/tt12345/'), false);
 });

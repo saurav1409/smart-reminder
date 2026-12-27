@@ -1,5 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import {
+  CalendarCheck2,
+  CheckCircle2,
+  Clock,
+  Download,
+  Dumbbell,
+  Pencil,
+  Plus,
+  Scale,
+  Settings2,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { deleteDoc, doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import ModalShell from './ModalShell';
@@ -741,16 +754,27 @@ export default function BodyView({ user, bodyDocs = [], tasks = [], embedded = f
 
   const actions = (
     <div className="flex items-center gap-2">
-      <button type="button" onClick={() => setShowSettings(true)} className="h-10 w-10 rounded-xl bg-mist text-ink-soft hover:bg-line cursor-pointer" title="Check-in settings, units and goals" aria-label="Settings">⚙️</button>
+      <button
+        type="button"
+        onClick={() => setShowSettings(true)}
+        className="h-10 w-10 rounded-xl bg-mist text-ink-soft hover:bg-line hover:text-ink transition cursor-pointer flex items-center justify-center"
+        title="Check-in settings, units and goals"
+        aria-label="Settings"
+      >
+        <Settings2 className="w-4 h-4" />
+      </button>
       <button
         type="button"
         onClick={() => setEntryModal({ date: null })}
-        className="h-10 px-4 rounded-xl bg-teal text-white text-sm font-bold shadow-sm hover:brightness-105 active:scale-95 transition cursor-pointer whitespace-nowrap"
+        className="h-10 px-4 rounded-xl bg-teal text-white text-sm font-bold shadow-xs hover:brightness-105 active:scale-95 transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
       >
-        + Log check-in
+        <Plus className="w-4 h-4" strokeWidth={2.4} />
+        Log check-in
       </button>
     </div>
   );
+
+  const spotlightMetrics = ['weightKg', 'waistCm', 'bodyFatPct'];
 
   return (
     <div className={embedded ? 'w-full' : 'w-full max-w-[920px] mx-auto'}>
@@ -758,7 +782,9 @@ export default function BodyView({ user, bodyDocs = [], tasks = [], embedded = f
       <div className={embedded ? '' : 'board-glass task-column-slide bg-paper border border-line rounded-3xl sm:rounded-[28px] p-4 sm:p-8 shadow-sm'}>
         {!embedded && (
           <div className="flex flex-wrap items-center gap-3.5 pb-5 mb-5 border-b border-line">
-            <span className="text-3xl p-2 bg-teal-soft rounded-2xl border border-teal/20">📏</span>
+            <div className="w-11 h-11 rounded-2xl bg-teal-soft border border-teal/20 flex items-center justify-center text-teal-dark">
+              <Scale className="w-5 h-5" />
+            </div>
             <div className="flex-1 min-w-[180px]">
               <h2 className="font-display text-2xl font-extrabold text-ink">Body</h2>
               <p className="text-sm text-ink-faint">Weight and measurements over time</p>
@@ -770,21 +796,88 @@ export default function BodyView({ user, bodyDocs = [], tasks = [], embedded = f
         {/* Check-in status */}
         <div className="flex flex-wrap items-center justify-end gap-2.5 mb-4">
           <div
-            className={`flex items-center gap-3 rounded-2xl px-4 py-2.5 grow basis-full sm:basis-0 ${
-              status.due ? 'bg-amber-soft text-amber-dark border border-amber/30' : 'bg-mist/70 text-ink-soft'
+            className={`flex items-center gap-3 rounded-2xl px-4 py-3 grow basis-full sm:basis-0 border ${
+              status.due
+                ? 'bg-amber-soft/75 text-amber-dark border-amber/30'
+                : status.loggedToday
+                  ? 'bg-teal-soft/50 text-teal-dark border-teal/25'
+                  : 'bg-mist/60 text-ink-soft border-line/70'
             }`}
           >
-            <span className="text-xl">{status.due ? '⏰' : status.loggedToday ? '✅' : '🗓️'}</span>
-            <span className="text-sm font-semibold flex-1">{statusText}</span>
+            {status.due ? (
+              <Clock className="w-5 h-5 flex-none" />
+            ) : status.loggedToday ? (
+              <CheckCircle2 className="w-5 h-5 flex-none" />
+            ) : (
+              <CalendarCheck2 className="w-5 h-5 flex-none" />
+            )}
+            <span className="text-xs sm:text-sm font-semibold flex-1">{statusText}</span>
           </div>
           {embedded && actions}
         </div>
 
+        {/* 3-Metric Spotlight Strip */}
+        {entries.length > 0 && (
+          <div className="grid grid-cols-3 gap-2.5 mb-5">
+            {spotlightMetrics.map((key) => {
+              const def = getMetricDef(key);
+              const latest = getLatestChange(entries, key);
+              const unit = getUnitLabel(def.unitType, settings);
+              const goal = settings.goals[key];
+              const progress = latest && goal ? getGoalProgress(latest.first.value, latest.value, goal) : null;
+              const isSelected = metricKey === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => pickMetric(key)}
+                  className={`text-left rounded-2xl border p-3 transition cursor-pointer active:scale-[0.98] ${
+                    isSelected
+                      ? 'border-teal bg-teal-soft/35 shadow-2xs'
+                      : 'border-line bg-paper hover:border-teal/40'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <span className="text-[11px] font-semibold text-ink-faint truncate">{def.short}</span>
+                    {latest && Number.isFinite(latest.delta) && latest.delta !== 0 && (
+                      <DeltaPill
+                        metricKey={key}
+                        delta={latest.delta}
+                        value={latest.value}
+                        goal={goal}
+                        settings={settings}
+                        compact
+                      />
+                    )}
+                  </div>
+                  <div className="font-display text-base sm:text-lg font-extrabold text-ink tabular-nums leading-tight">
+                    {latest ? (
+                      <>
+                        {toDisplayValue(latest.value, def.unitType, settings)}
+                        <span className="text-[11px] font-semibold text-ink-faint ml-0.5">{unit}</span>
+                      </>
+                    ) : (
+                      <span className="text-xs font-semibold text-teal-dark">+ Add</span>
+                    )}
+                  </div>
+                  {progress !== null && (
+                    <div className="h-1 w-full rounded-full bg-mist overflow-hidden mt-2">
+                      <div className="h-full rounded-full bg-teal" style={{ width: `${progress}%` }} />
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         <p className="text-xs text-ink-faint mb-3">Tap a spot on the figure, or a card, to log just that one and see its trend.</p>
 
         {/* Figure + metric cards */}
-        <div className="grid gap-5 mb-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
-          <BodyFigure entries={entries} settings={settings} activeKey={quickKey || (entries.length > 0 ? metricKey : null)} onPick={pickMetric} todayStr={todayStr} />
+        <div className="grid gap-5 mb-6 lg:grid-cols-[290px_minmax(0,1fr)] lg:items-start">
+          <div className="rounded-2xl border border-line bg-mist/35 p-3 sm:p-4">
+            <BodyFigure entries={entries} settings={settings} activeKey={quickKey || (entries.length > 0 ? metricKey : null)} onPick={pickMetric} todayStr={todayStr} />
+          </div>
           <div className="min-w-0 space-y-3">
             {milestones && <MilestoneBanner key={milestones.id} milestones={milestones.items} onClose={() => setMilestones(null)} />}
             {quickKey && (
@@ -815,7 +908,7 @@ export default function BodyView({ user, bodyDocs = [], tasks = [], embedded = f
 
         {/* Trend chart / compare */}
         {entries.length > 0 && (
-          <section className="mb-7">
+          <section className="mb-7 rounded-2xl border border-line bg-paper p-4 sm:p-5 shadow-2xs">
             <div className="flex flex-wrap items-center gap-2 mb-2">
               <h3 className="font-display text-lg font-extrabold text-ink flex-1 whitespace-nowrap">
                 {showCompare ? 'Compare check-ins' : `${getMetricDef(metricKey).emoji} ${getMetricDef(metricKey).label} trend`}
@@ -866,11 +959,22 @@ export default function BodyView({ user, bodyDocs = [], tasks = [], embedded = f
             <h3 className="font-display text-lg font-extrabold text-ink flex-1">History</h3>
             {entries.length > 0 && (
               <>
-                <button type="button" onClick={copySummary} className="h-8 px-3 rounded-lg bg-violet-soft text-violet text-xs font-bold cursor-pointer hover:brightness-95" title="Copies your latest numbers, changes and workout frequency, ready to paste into an AI chat">
-                  ✨ Copy for AI
+                <button
+                  type="button"
+                  onClick={copySummary}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-violet-soft text-violet text-xs font-bold cursor-pointer hover:brightness-95"
+                  title="Copies your latest numbers, changes and workout frequency, ready to paste into an AI chat"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Copy for AI
                 </button>
-                <button type="button" onClick={downloadCsv} className="h-8 px-3 rounded-lg bg-mist text-ink-soft text-xs font-bold cursor-pointer hover:bg-line">
-                  ⬇ CSV
+                <button
+                  type="button"
+                  onClick={downloadCsv}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-mist text-ink-soft text-xs font-bold cursor-pointer hover:bg-line"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  CSV
                 </button>
               </>
             )}
@@ -894,13 +998,20 @@ export default function BodyView({ user, bodyDocs = [], tasks = [], embedded = f
                     <div className="flex items-center gap-2 mb-1.5">
                       <span className="text-sm font-bold text-ink">{fmtDate(entry.date)}</span>
                       {workouts !== null && (
-                        <span className="text-[10px] font-semibold text-ink-faint bg-mist rounded-full px-2 py-0.5" title="Workouts logged since the previous check-in">
-                          🏋️ {workouts} workout{workouts === 1 ? '' : 's'} since
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-ink-faint bg-mist rounded-full px-2 py-0.5" title="Workouts logged since the previous check-in">
+                          <Dumbbell className="w-3 h-3" />
+                          {workouts} workout{workouts === 1 ? '' : 's'} since
                         </span>
                       )}
                       <span className="ml-auto flex gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition">
-                        <button type="button" onClick={() => setEntryModal({ date: entry.date })} className="h-7 px-2.5 rounded-lg text-xs font-semibold text-ink-soft hover:bg-mist cursor-pointer">Edit</button>
-                        <button type="button" onClick={() => handleDelete(entry)} className="h-7 px-2.5 rounded-lg text-xs font-semibold text-coral hover:bg-coral-soft cursor-pointer">Delete</button>
+                        <button type="button" onClick={() => setEntryModal({ date: entry.date })} className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-xs font-semibold text-ink-soft hover:bg-mist cursor-pointer">
+                          <Pencil className="w-3 h-3" />
+                          Edit
+                        </button>
+                        <button type="button" onClick={() => handleDelete(entry)} className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-xs font-semibold text-coral hover:bg-coral-soft cursor-pointer">
+                          <Trash2 className="w-3 h-3" />
+                          Delete
+                        </button>
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">

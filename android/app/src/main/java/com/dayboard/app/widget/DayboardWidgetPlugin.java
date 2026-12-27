@@ -278,6 +278,15 @@ public class DayboardWidgetPlugin extends Plugin {
             if (launch.has("taskId")) {
                 launchObj.put("taskId", launch.optString("taskId", ""));
             }
+            if (launch.has("sharedText")) {
+                launchObj.put("sharedText", launch.optString("sharedText", ""));
+            }
+            if (launch.has("sharedSubject")) {
+                launchObj.put("sharedSubject", launch.optString("sharedSubject", ""));
+            }
+            if (launch.has("at")) {
+                launchObj.put("at", launch.optLong("at", 0L));
+            }
             result.put("launchAction", launchObj);
         } else {
             result.put("launchAction", JSONObject.NULL);

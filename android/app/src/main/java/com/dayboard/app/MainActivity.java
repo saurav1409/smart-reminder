@@ -33,6 +33,7 @@ public class MainActivity extends BridgeActivity {
         applySystemBarSafeInsets();
         registerSmartBackHandler();
         captureWidgetIntent(getIntent(), false);
+        captureShareIntent(getIntent(), false);
     }
 
     /**
@@ -119,6 +120,32 @@ public class MainActivity extends BridgeActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         captureWidgetIntent(intent, true);
+        captureShareIntent(intent, true);
+    }
+
+    private void captureShareIntent(Intent intent, boolean notifyActivePlugin) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        String type = intent.getType();
+        if (!Intent.ACTION_SEND.equals(action) || type == null || !type.startsWith("text/")) {
+            return;
+        }
+
+        String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
+        String sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+        if ((sharedText == null || sharedText.trim().isEmpty())
+                && (sharedSubject == null || sharedSubject.trim().isEmpty())) {
+            return;
+        }
+
+        DayboardWidgetStore.savePendingShareLaunchAction(this, sharedText, sharedSubject);
+        intent.removeExtra(Intent.EXTRA_TEXT);
+        intent.removeExtra(Intent.EXTRA_SUBJECT);
+        intent.setAction(Intent.ACTION_MAIN);
+
+        if (notifyActivePlugin) {
+            DayboardWidgetPlugin.notifyWidgetEvent("share_received");
+        }
     }
 
     private void captureWidgetIntent(Intent intent, boolean notifyActivePlugin) {
