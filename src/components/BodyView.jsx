@@ -117,7 +117,7 @@ function MetricCard({ def, entries, settings, selected, onSelect }) {
       <button
         type="button"
         onClick={onSelect}
-        className="text-left rounded-2xl border border-dashed border-line p-3.5 hover:border-teal hover:bg-teal-soft/40 transition cursor-pointer min-h-[112px] flex flex-col justify-between"
+        className="hover-lift text-left rounded-2xl border border-dashed border-line p-3 hover:border-teal hover:bg-teal-soft/40 transition cursor-pointer min-h-[88px] flex flex-col justify-between"
       >
         <span className="text-xs font-semibold text-ink-faint">{def.emoji} {def.label}</span>
         <span className="text-xs font-semibold text-teal-dark">+ Add first</span>
@@ -130,21 +130,21 @@ function MetricCard({ def, entries, settings, selected, onSelect }) {
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
-      className={`text-left rounded-2xl border p-3.5 transition cursor-pointer min-h-[112px] flex flex-col gap-1.5 active:scale-[0.98] ${
+      className={`hover-lift text-left rounded-2xl border p-3 transition cursor-pointer min-h-[88px] flex flex-col justify-between gap-1 ${
         selected ? 'border-teal bg-teal-soft/50 shadow-sm ring-2 ring-teal/25' : 'border-line bg-paper hover:border-teal/60 hover:shadow-sm'
       }`}
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-ink-soft truncate">{def.emoji} {def.label}</span>
         {series.length > 1 && (
-          <svg width="40" height="20" viewBox="0 0 40 20" className="flex-none overflow-visible" aria-hidden="true">
+          <svg width="36" height="18" viewBox="0 0 40 20" className="flex-none overflow-visible" aria-hidden="true">
             <path d={sparklinePath(series, 40, 20)} fill="none" stroke="var(--color-teal)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         )}
       </div>
       <div className="flex items-baseline gap-1">
-        <span className="font-display text-2xl font-extrabold text-ink tabular-nums">{toDisplayValue(latest.value, def.unitType, settings)}</span>
-        <span className="text-xs font-semibold text-ink-faint">{unit}</span>
+        <span className="font-display text-xl sm:text-[22px] font-extrabold text-ink tabular-nums leading-tight">{toDisplayValue(latest.value, def.unitType, settings)}</span>
+        <span className="text-[11px] font-semibold text-ink-faint">{unit}</span>
       </div>
       <div className="flex items-center gap-1.5 flex-wrap">
         {Number.isFinite(latest.delta) ? (
@@ -774,8 +774,6 @@ export default function BodyView({ user, bodyDocs = [], tasks = [], embedded = f
     </div>
   );
 
-  const spotlightMetrics = ['weightKg', 'waistCm', 'bodyFatPct'];
-
   return (
     <div className={embedded ? 'w-full' : 'w-full max-w-[920px] mx-auto'}>
       <style>{CHART_CSS}</style>
@@ -816,69 +814,10 @@ export default function BodyView({ user, bodyDocs = [], tasks = [], embedded = f
           {embedded && actions}
         </div>
 
-        {/* 3-Metric Spotlight Strip */}
-        {entries.length > 0 && (
-          <div className="grid grid-cols-3 gap-2.5 mb-5">
-            {spotlightMetrics.map((key) => {
-              const def = getMetricDef(key);
-              const latest = getLatestChange(entries, key);
-              const unit = getUnitLabel(def.unitType, settings);
-              const goal = settings.goals[key];
-              const progress = latest && goal ? getGoalProgress(latest.first.value, latest.value, goal) : null;
-              const isSelected = metricKey === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => pickMetric(key)}
-                  className={`text-left rounded-2xl border p-3 transition cursor-pointer active:scale-[0.98] ${
-                    isSelected
-                      ? 'border-teal bg-teal-soft/35 shadow-2xs'
-                      : 'border-line bg-paper hover:border-teal/40'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1 mb-1">
-                    <span className="text-[11px] font-semibold text-ink-faint truncate">{def.short}</span>
-                    {latest && Number.isFinite(latest.delta) && latest.delta !== 0 && (
-                      <DeltaPill
-                        metricKey={key}
-                        delta={latest.delta}
-                        value={latest.value}
-                        goal={goal}
-                        settings={settings}
-                        compact
-                      />
-                    )}
-                  </div>
-                  <div className="font-display text-base sm:text-lg font-extrabold text-ink tabular-nums leading-tight">
-                    {latest ? (
-                      <>
-                        {toDisplayValue(latest.value, def.unitType, settings)}
-                        <span className="text-[11px] font-semibold text-ink-faint ml-0.5">{unit}</span>
-                      </>
-                    ) : (
-                      <span className="text-xs font-semibold text-teal-dark">+ Add</span>
-                    )}
-                  </div>
-                  {progress !== null && (
-                    <div className="h-1 w-full rounded-full bg-mist overflow-hidden mt-2">
-                      <div className="h-full rounded-full bg-teal" style={{ width: `${progress}%` }} />
-                    </div>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
         <p className="text-xs text-ink-faint mb-3">Tap a spot on the figure, or a card, to log just that one and see its trend.</p>
 
-        {/* Figure + metric cards */}
-        <div className="grid gap-5 mb-6 lg:grid-cols-[290px_minmax(0,1fr)] lg:items-start">
-          <div className="rounded-2xl border border-line bg-mist/35 p-3 sm:p-4">
-            <BodyFigure entries={entries} settings={settings} activeKey={quickKey || (entries.length > 0 ? metricKey : null)} onPick={pickMetric} todayStr={todayStr} />
-          </div>
-          <div className="min-w-0 space-y-3">
+        {(milestones || quickKey) && (
+          <div className="space-y-3 mb-4">
             {milestones && <MilestoneBanner key={milestones.id} milestones={milestones.items} onClose={() => setMilestones(null)} />}
             {quickKey && (
               <BodyQuickLog
@@ -891,7 +830,16 @@ export default function BodyView({ user, bodyDocs = [], tasks = [], embedded = f
                 onClose={() => setQuickKey(null)}
               />
             )}
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2.5">
+          </div>
+        )}
+
+        {/* Figure + metric cards (matched height on desktop so there is no empty gap) */}
+        <div className="grid gap-4 mb-6 lg:grid-cols-[310px_minmax(0,1fr)] lg:items-stretch">
+          <div className="rounded-2xl border border-line bg-mist/35 p-3 sm:p-4 flex items-center justify-center">
+            <BodyFigure entries={entries} settings={settings} activeKey={quickKey || (entries.length > 0 ? metricKey : null)} onPick={pickMetric} todayStr={todayStr} />
+          </div>
+          <div className="min-w-0 flex flex-col">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2.5 flex-1">
               {BODY_METRICS.map((def) => (
                 <MetricCard
                   key={def.key}
