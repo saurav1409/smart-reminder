@@ -2754,6 +2754,7 @@ export default function TaskBoard({ user }) {
   const handleQuickAddWater = async (deltaMl) => {
     if (!user) return;
     const currentWater = todayNutrition.entry?.waterMl || 0;
+    if ((deltaMl > 0 && currentWater >= 20000) || (deltaMl < 0 && currentWater <= 0)) return;
     const payload = buildNutritionEntryDoc(
       user.uid,
       currentDate,

@@ -389,35 +389,40 @@ export default function WatchlistView({
         }
       }
 
-      await addDoc(collection(db, 'watchlist'), {
-        title: finalTitle,
-        mediaType: finalType,
-        ...(finalType === 'Book' ? { author: author.trim() || bookMeta?.author || '' } : {}),
-        status: 'To Watch',
-        platform: platform.trim(),
-        progress: '',
-        notes: notes.trim(),
-        url: url.trim() || bookMeta?.url || '',
-        rating: 0,
-        userRating: 0,
-        imdbId: omdb?.imdbId || '',
-        imdbRating: omdb?.imdbRating ?? null,
-        releaseYear: omdb?.releaseYear || bookMeta?.releaseYear || '',
-        releaseDate: omdb?.releaseDate || '',
-        genre: omdb?.genre || bookMeta?.genre || '',
-        plot: omdb?.plot || bookMeta?.plot || '',
-        posterUrl: omdb?.posterUrl || bookMeta?.posterUrl || '',
-        ...(Array.isArray(seasonEpisodes) ? { seasonEpisodes } : {}),
-        userId: user.uid,
-        createdAt: Date.now(),
-        watchedAt: null,
-      });
+      try {
+        await addDoc(collection(db, 'watchlist'), {
+          title: finalTitle,
+          mediaType: finalType,
+          ...(finalType === 'Book' ? { author: author.trim() || bookMeta?.author || '' } : {}),
+          status: 'To Watch',
+          platform: platform.trim(),
+          progress: '',
+          notes: notes.trim(),
+          url: url.trim() || bookMeta?.url || '',
+          rating: 0,
+          userRating: 0,
+          imdbId: omdb?.imdbId || '',
+          imdbRating: omdb?.imdbRating ?? null,
+          releaseYear: omdb?.releaseYear || bookMeta?.releaseYear || '',
+          releaseDate: omdb?.releaseDate || '',
+          genre: omdb?.genre || bookMeta?.genre || '',
+          plot: omdb?.plot || bookMeta?.plot || '',
+          posterUrl: omdb?.posterUrl || bookMeta?.posterUrl || '',
+          ...(Array.isArray(seasonEpisodes) ? { seasonEpisodes } : {}),
+          userId: user.uid,
+          createdAt: Date.now(),
+          watchedAt: null,
+        });
 
-      setTitle('');
-      setAuthor('');
-      setPlatform('');
-      setNotes('');
-      setUrl('');
+        setTitle('');
+        setAuthor('');
+        setPlatform('');
+        setNotes('');
+        setUrl('');
+      } catch (err) {
+        console.error('Failed to add watchlist item:', err);
+        window.alert('Could not save item right now. Please try again.');
+      }
     } finally {
       setIsAdding(false);
     }
@@ -470,6 +475,20 @@ export default function WatchlistView({
           ? bookMeta?.title || cleanTitle
           : omdb?.matchedTitle || cleanTitle;
 
+      // Re-check after metadata resolution to catch different spellings or IMDb ID matches
+      const matchedExisting = findExistingWatchItem(watchlist, {
+        title: finalTitle,
+        imdbId: selectedType === 'Book' ? '' : omdb?.imdbId,
+        mediaType: selectedType,
+      });
+      if (matchedExisting) {
+        await handleExistingTitle(matchedExisting);
+        setShareDraft(null);
+        setActiveMediaTab(selectedType);
+        setMediaType(selectedType);
+        return;
+      }
+
       let seasonEpisodes = null;
       if (selectedType === 'Show' && omdb?.imdbId) {
         try {
@@ -479,35 +498,40 @@ export default function WatchlistView({
         }
       }
 
-      await addDoc(collection(db, 'watchlist'), {
-        title: finalTitle,
-        mediaType: selectedType,
-        ...(selectedType === 'Book'
-          ? { author: String(shareDraft.author || '').trim() || bookMeta?.author || '' }
-          : {}),
-        status: 'To Watch',
-        platform: String(shareDraft.platform || '').trim(),
-        progress: '',
-        notes: String(shareDraft.notes || '').trim(),
-        url: String(shareDraft.url || '').trim() || bookMeta?.url || '',
-        rating: 0,
-        userRating: 0,
-        imdbId: omdb?.imdbId || '',
-        imdbRating: omdb?.imdbRating ?? null,
-        releaseYear: omdb?.releaseYear || bookMeta?.releaseYear || '',
-        releaseDate: omdb?.releaseDate || '',
-        genre: omdb?.genre || bookMeta?.genre || '',
-        plot: omdb?.plot || bookMeta?.plot || '',
-        posterUrl: omdb?.posterUrl || bookMeta?.posterUrl || '',
-        ...(Array.isArray(seasonEpisodes) ? { seasonEpisodes } : {}),
-        userId: user.uid,
-        createdAt: Date.now(),
-        watchedAt: null,
-      });
+      try {
+        await addDoc(collection(db, 'watchlist'), {
+          title: finalTitle,
+          mediaType: selectedType,
+          ...(selectedType === 'Book'
+            ? { author: String(shareDraft.author || '').trim() || bookMeta?.author || '' }
+            : {}),
+          status: 'To Watch',
+          platform: String(shareDraft.platform || '').trim(),
+          progress: '',
+          notes: String(shareDraft.notes || '').trim(),
+          url: String(shareDraft.url || '').trim() || bookMeta?.url || '',
+          rating: 0,
+          userRating: 0,
+          imdbId: omdb?.imdbId || '',
+          imdbRating: omdb?.imdbRating ?? null,
+          releaseYear: omdb?.releaseYear || bookMeta?.releaseYear || '',
+          releaseDate: omdb?.releaseDate || '',
+          genre: omdb?.genre || bookMeta?.genre || '',
+          plot: omdb?.plot || bookMeta?.plot || '',
+          posterUrl: omdb?.posterUrl || bookMeta?.posterUrl || '',
+          ...(Array.isArray(seasonEpisodes) ? { seasonEpisodes } : {}),
+          userId: user.uid,
+          createdAt: Date.now(),
+          watchedAt: null,
+        });
 
-      setActiveMediaTab(selectedType);
-      setMediaType(selectedType);
-      setShareDraft(null);
+        setActiveMediaTab(selectedType);
+        setMediaType(selectedType);
+        setShareDraft(null);
+      } catch (err) {
+        console.error('Failed to save shared watchlist item:', err);
+        window.alert('Could not save item right now. Please try again.');
+      }
     } finally {
       setIsSavingShare(false);
     }
@@ -1607,7 +1631,7 @@ export default function WatchlistView({
           onSubmit={handleAddWatchItem}
           className="bg-mist/60 border border-line rounded-2xl p-4 sm:p-5 mb-6 flex flex-col gap-3"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-row gap-3">
+          <div className="flex flex-wrap gap-3">
             <input
               type="text"
               placeholder={
@@ -1618,7 +1642,7 @@ export default function WatchlistView({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               maxLength={300}
-              className="min-w-0 lg:flex-[1.6] bg-paper border border-line rounded-xl px-4 py-3 text-base sm:text-sm text-ink focus:outline-none focus:border-violet transition"
+              className="min-w-0 flex-[2_1_220px] bg-paper border border-line rounded-xl px-4 py-3 text-base sm:text-sm text-ink focus:outline-none focus:border-violet transition"
               required
             />
             {mediaType === 'Book' && (
@@ -1628,7 +1652,7 @@ export default function WatchlistView({
                 value={author}
                 onChange={(e) => setAuthor(e.target.value)}
                 maxLength={200}
-                className="min-w-0 lg:flex-1 bg-paper border border-line rounded-xl px-3.5 py-3 text-base sm:text-sm text-ink focus:outline-none focus:border-violet transition"
+                className="min-w-0 flex-[1_1_150px] bg-paper border border-line rounded-xl px-3.5 py-3 text-base sm:text-sm text-ink focus:outline-none focus:border-violet transition"
               />
             )}
             <select
@@ -1639,7 +1663,7 @@ export default function WatchlistView({
                 setActiveMediaTab(nextType);
               }}
               aria-label="Media type"
-              className="min-w-0 bg-paper border border-line rounded-xl px-3.5 py-3 text-base sm:text-sm text-ink font-semibold focus:outline-none focus:border-violet transition"
+              className="min-w-0 shrink-0 bg-paper border border-line rounded-xl px-3.5 py-3 text-base sm:text-sm text-ink font-semibold focus:outline-none focus:border-violet transition"
             >
               <option value="Movie">🎬 Movie</option>
               <option value="Show">📺 TV Show</option>
@@ -1654,7 +1678,7 @@ export default function WatchlistView({
               value={platform}
               onChange={(e) => setPlatform(e.target.value)}
               maxLength={100}
-              className="min-w-0 lg:flex-1 bg-paper border border-line rounded-xl px-3.5 py-3 text-base sm:text-sm text-ink focus:outline-none focus:border-violet transition"
+              className="min-w-0 flex-[1_1_160px] bg-paper border border-line rounded-xl px-3.5 py-3 text-base sm:text-sm text-ink focus:outline-none focus:border-violet transition"
             />
             <datalist id="watchlist-platforms">
               {platformAutocompleteOptions.map((p) => (

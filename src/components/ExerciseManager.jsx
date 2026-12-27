@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { db } from '../firebase';
-import { addDoc, collection, doc, writeBatch } from 'firebase/firestore';
+import { collection, doc, writeBatch } from 'firebase/firestore';
 import { formatLocalDate, getSelectedWeekdays, WEEKDAYS_MONDAY_FIRST as WEEKDAYS } from '../utils/dateUtils';
 import { EXERCISES_TAB_KEY } from '../utils/bodyMetricsUtils';
 import ModalShell from './ModalShell';
@@ -272,56 +272,65 @@ export default function ExerciseManager({
       userId: user.uid,
     };
 
-    if (editingId) {
-      const existingEx = exercises.find((ex) => ex.id === editingId);
-      const batch = writeBatch(db);
-      batch.update(doc(db, 'exercises', editingId), payload);
+    try {
+      if (editingId) {
+        const existingEx = exercises.find((ex) => ex.id === editingId);
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'exercises', editingId), payload);
 
-      tasks.forEach((task) => {
-        if (task.isDeleted) return;
-        const isWorkoutTask = task.column === 'workout' || task.previousColumn === 'workout';
-        const matchesExercise =
-          task.exerciseId === editingId ||
-          (isWorkoutTask && existingEx && task.content === existingEx.name);
+        tasks.forEach((task) => {
+          if (task.isDeleted) return;
+          const isWorkoutTask = task.column === 'workout' || task.previousColumn === 'workout';
+          const matchesExercise =
+            task.exerciseId === editingId ||
+            (isWorkoutTask && existingEx && task.content === existingEx.name);
 
-        if (matchesExercise) {
-          const existingRemarks = String(task.remarks || '').trim();
-          const shouldUpdateRemarks = !existingRemarks || existingRemarks.startsWith('Type:');
-          batch.update(doc(db, 'tasks', task.id), {
-            content: exerciseName.trim(),
-            workoutType: exerciseType,
-            frequency,
-            recurrenceData: normalizedRecurrence,
-            startDate,
-            ...(shouldUpdateRemarks ? { remarks: autoRemarks } : {}),
-          });
-        }
-      });
-      await batch.commit();
-    } else {
-      const docRef = await addDoc(collection(db, 'exercises'), {
-        ...payload,
-        createdAt: Date.now(),
-      });
-      await addDoc(collection(db, 'tasks'), {
-        content: exerciseName.trim(),
-        column: 'workout',
-        frequency,
-        priority: 'Normal',
-        workoutType: exerciseType,
-        remarks: autoRemarks,
-        recurrenceData: normalizedRecurrence,
-        startDate,
-        isMain: true,
-        isDeleted: false,
-        userId: user.uid,
-        order: Date.now(),
-        createdAt: Date.now(),
-        exerciseId: docRef.id,
-      });
+          if (matchesExercise) {
+            const existingRemarks = String(task.remarks || '').trim();
+            const shouldUpdateRemarks = !existingRemarks || existingRemarks.startsWith('Type:');
+            batch.update(doc(db, 'tasks', task.id), {
+              content: exerciseName.trim(),
+              workoutType: exerciseType,
+              frequency,
+              recurrenceData: normalizedRecurrence,
+              startDate,
+              ...(shouldUpdateRemarks ? { remarks: autoRemarks } : {}),
+            });
+          }
+        });
+        await batch.commit();
+      } else {
+        const batch = writeBatch(db);
+        const exerciseRef = doc(collection(db, 'exercises'));
+        const taskRef = doc(collection(db, 'tasks'));
+        const now = Date.now();
+        batch.set(exerciseRef, {
+          ...payload,
+          createdAt: now,
+        });
+        batch.set(taskRef, {
+          content: exerciseName.trim(),
+          column: 'workout',
+          frequency,
+          priority: 'Normal',
+          workoutType: exerciseType,
+          remarks: autoRemarks,
+          recurrenceData: normalizedRecurrence,
+          startDate,
+          isMain: true,
+          isDeleted: false,
+          userId: user.uid,
+          order: now,
+          createdAt: now,
+          exerciseId: exerciseRef.id,
+        });
+        await batch.commit();
+      }
+      closeFormModal();
+    } catch (err) {
+      console.error('Failed to save exercise:', err);
+      setFormError('Could not save exercise. Please try again.');
     }
-
-    closeFormModal();
   };
 
   const handleEdit = (ex) => {
@@ -364,7 +373,12 @@ export default function ExerciseManager({
       }
     });
 
-    await batch.commit();
+    try {
+      await batch.commit();
+    } catch (err) {
+      console.error('Failed to delete exercise:', err);
+      window.alert('Could not delete exercise. Please try again.');
+    }
   };
 
   const activeTabIdx = PAGE_TABS.findIndex((t) => t.key === pageTab);

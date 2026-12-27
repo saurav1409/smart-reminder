@@ -370,7 +370,7 @@ function Stepper({ def, value, onChange, settings, lastValue, error }) {
   );
 }
 
-function EntryModal({ user, entries, settings, initialDate, onClose, onSaved }) {
+function EntryModal({ isOpen, user, entries, settings, initialDate, onClose, onSaved }) {
   const todayStr = formatLocalDate(new Date());
   const [date, setDate] = useState(initialDate || todayStr);
   const [mode, setMode] = useState(initialDate ? 'all' : 'quick');
@@ -380,9 +380,18 @@ function EntryModal({ user, entries, settings, initialDate, onClose, onSaved }) 
   const [saving, setSaving] = useState(false);
   const originalDate = useRef(initialDate || null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setDate(initialDate || formatLocalDate(new Date()));
+    setMode(initialDate ? 'all' : 'quick');
+    setSaving(false);
+    originalDate.current = initialDate || null;
+  }, [isOpen, initialDate]);
+
   const existing = entries.find((e) => e.date === date) || null;
   // Fill the form whenever the chosen date already has an entry (edit), else start blank.
   useEffect(() => {
+    if (!isOpen) return;
     const next = {};
     if (existing) {
       BODY_METRICS.forEach((m) => {
@@ -394,7 +403,7 @@ function EntryModal({ user, entries, settings, initialDate, onClose, onSaved }) 
     setNote(existing?.note || '');
     setErrors({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, existing?.id]);
+  }, [isOpen, date, existing?.id]);
 
   const before = entries.filter((e) => e.date < date);
   const lastValueFor = (key) => {
@@ -437,7 +446,7 @@ function EntryModal({ user, entries, settings, initialDate, onClose, onSaved }) 
   };
 
   return (
-    <ModalShell onClose={onClose} ariaLabel="Log body check-in" maxWidthClass="max-w-xl" cardClassName="p-4! sm:p-6!">
+    <ModalShell isOpen={isOpen} onClose={onClose} ariaLabel="Log body check-in" maxWidthClass="max-w-xl" cardClassName="p-4! sm:p-6!">
       <form onSubmit={handleSave}>
         <div className="flex items-start justify-between gap-3 mb-4">
           <div>
@@ -511,15 +520,24 @@ function EntryModal({ user, entries, settings, initialDate, onClose, onSaved }) 
   );
 }
 
-function SettingsModal({ user, settings, rawSettings, entries, onClose }) {
-  const [draft, setDraft] = useState(() => ({
+function SettingsModal({ isOpen, user, settings, rawSettings, entries, onClose }) {
+  const buildDraft = () => ({
     ...settings,
     goalInputs: Object.fromEntries(
       BODY_METRICS.map((m) => [m.key, settings.goals[m.key] ? String(toDisplayValue(settings.goals[m.key], m.unitType, settings)) : ''])
     ),
-  }));
+  });
+  const [draft, setDraft] = useState(buildDraft);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setDraft(buildDraft());
+    setSaving(false);
+    setError('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -568,7 +586,7 @@ function SettingsModal({ user, settings, rawSettings, entries, onClose }) {
   );
 
   return (
-    <ModalShell onClose={onClose} ariaLabel="Body tracking settings" maxWidthClass="max-w-md" cardClassName="p-5! sm:p-6!">
+    <ModalShell isOpen={isOpen} onClose={onClose} ariaLabel="Body tracking settings" maxWidthClass="max-w-md" cardClassName="p-5! sm:p-6!">
       <h3 className="font-display text-xl font-extrabold text-ink mb-4">Check-in settings</h3>
 
       <div className="space-y-4">
@@ -775,7 +793,7 @@ export default function BodyView({ user, bodyDocs = [], tasks = [], embedded = f
   );
 
   return (
-    <div className={embedded ? 'w-full' : 'w-full max-w-[920px] mx-auto'}>
+    <div className={`@container ${embedded ? 'w-full' : 'w-full max-w-[920px] mx-auto'}`}>
       <style>{CHART_CSS}</style>
       <div className={embedded ? '' : 'board-glass task-column-slide bg-paper border border-line rounded-3xl sm:rounded-[28px] p-4 sm:p-8 shadow-sm'}>
         {!embedded && (
@@ -833,13 +851,13 @@ export default function BodyView({ user, bodyDocs = [], tasks = [], embedded = f
           </div>
         )}
 
-        {/* Figure + metric cards (matched height on desktop so there is no empty gap) */}
-        <div className="grid gap-4 mb-6 lg:grid-cols-[310px_minmax(0,1fr)] lg:items-stretch">
+        {/* Figure + metric cards (side-by-side only when container >= 640px) */}
+        <div className="grid gap-4 mb-6 @[640px]:grid-cols-[310px_minmax(0,1fr)] @[640px]:items-stretch">
           <div className="rounded-2xl border border-line bg-mist/35 p-3 sm:p-4 flex items-center justify-center">
             <BodyFigure entries={entries} settings={settings} activeKey={quickKey || (entries.length > 0 ? metricKey : null)} onPick={pickMetric} todayStr={todayStr} />
           </div>
           <div className="min-w-0 flex flex-col">
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2.5 flex-1">
+            <div className="grid grid-cols-2 @[520px]:grid-cols-4 @[640px]:grid-cols-2 gap-2.5 flex-1">
               {BODY_METRICS.map((def) => (
                 <MetricCard
                   key={def.key}
@@ -1005,12 +1023,13 @@ export default function BodyView({ user, bodyDocs = [], tasks = [], embedded = f
           <span className="rounded-xl bg-ink text-paper text-sm font-semibold px-4 py-2.5 shadow-lg">{flash}</span>
         </div>
       )}
-      {entryModal && inOverlay(
+      {inOverlay(
         <EntryModal
+          isOpen={Boolean(entryModal)}
           user={user}
           entries={entries}
           settings={settings}
-          initialDate={entryModal.date}
+          initialDate={entryModal?.date ?? null}
           onClose={() => setEntryModal(null)}
           onSaved={(data, replacedDate) => {
             const n = BODY_METRICS.filter((m) => Number.isFinite(data[m.key])).length;
@@ -1020,8 +1039,15 @@ export default function BodyView({ user, bodyDocs = [], tasks = [], embedded = f
           }}
         />
       )}
-      {showSettings && inOverlay(
-        <SettingsModal user={user} settings={settings} rawSettings={rawSettings} entries={entries} onClose={() => setShowSettings(false)} />
+      {inOverlay(
+        <SettingsModal
+          isOpen={showSettings}
+          user={user}
+          settings={settings}
+          rawSettings={rawSettings}
+          entries={entries}
+          onClose={() => setShowSettings(false)}
+        />
       )}
     </div>
   );

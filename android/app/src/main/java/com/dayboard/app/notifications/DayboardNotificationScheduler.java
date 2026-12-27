@@ -186,7 +186,7 @@ public final class DayboardNotificationScheduler {
                 String action = item.optString("action", "open");
                 String tab = item.optString("tab", "");
                 String taskId = item.optString("taskId", "");
-                int vibrationMs = item.optInt("vibrationMs", 0);
+                int vibrationMs = Math.max(0, Math.min(10000, item.optInt("vibrationMs", 0)));
                 boolean soundEnabled = item.optBoolean("soundEnabled", true);
 
                 if (prevRaw != null) {
@@ -194,7 +194,13 @@ public final class DayboardNotificationScheduler {
                         JSONObject prev = new JSONObject(prevRaw);
                         if (prev.optLong("triggerAtMs", 0L) == triggerAtMs
                             && title.equals(prev.optString("title", ""))
-                            && body.equals(prev.optString("body", ""))) {
+                            && body.equals(prev.optString("body", ""))
+                            && channelId.equals(resolveChannel(prev.optString("channelId", CHANNEL_REMINDERS)))
+                            && action.equals(prev.optString("action", "open"))
+                            && tab.equals(prev.optString("tab", ""))
+                            && taskId.equals(prev.optString("taskId", ""))
+                            && prev.optInt("vibrationMs", 0) == vibrationMs
+                            && prev.optBoolean("soundEnabled", true) == soundEnabled) {
                             continue;
                         }
                     } catch (Exception ignored) {}

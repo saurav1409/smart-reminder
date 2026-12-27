@@ -117,6 +117,10 @@ export default function NutritionView({ user, nutritionDocs = [] }) {
     e?.preventDefault?.();
     const cleanName = mealName.trim();
     if (!cleanName || saving || !user) return;
+    if ((activeEntry?.meals?.length || 0) >= 30) {
+      showFlash('Daily limit of 30 meals reached');
+      return;
+    }
 
     const newMeal = normalizeMealItem({
       id: `meal_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -147,6 +151,10 @@ export default function NutritionView({ user, nutritionDocs = [] }) {
 
   const handleQuickRepeatMeal = async (templateMeal) => {
     if (!templateMeal || saving || !user) return;
+    if ((activeEntry?.meals?.length || 0) >= 30) {
+      showFlash('Daily limit of 30 meals reached');
+      return;
+    }
     const newMeal = normalizeMealItem({
       ...templateMeal,
       id: `meal_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -159,6 +167,9 @@ export default function NutritionView({ user, nutritionDocs = [] }) {
       const nextMeals = [...(activeEntry?.meals || []), newMeal];
       await persistDayEntry(activeEntry?.waterMl || 0, nextMeals);
       showFlash(`Logged ${newMeal.name}`);
+    } catch (err) {
+      console.error('quick repeat meal failed:', err);
+      showFlash('Could not save meal');
     } finally {
       setSaving(false);
     }
@@ -182,9 +193,14 @@ export default function NutritionView({ user, nutritionDocs = [] }) {
       calorieGoal: Number(draftCalGoal),
       proteinGoalG: Number(draftProteinGoal),
     });
-    await setDoc(doc(db, 'nutrition_logs', nutritionSettingsDocId(user.uid)), payload);
-    setSettingsOpen(false);
-    showFlash('Nutrition goals updated');
+    try {
+      await setDoc(doc(db, 'nutrition_logs', nutritionSettingsDocId(user.uid)), payload);
+      setSettingsOpen(false);
+      showFlash('Nutrition goals updated');
+    } catch (err) {
+      console.error('save nutrition settings failed:', err);
+      showFlash('Could not save goals');
+    }
   };
 
   const handleCopyAi = async () => {
@@ -272,7 +288,7 @@ export default function NutritionView({ user, nutritionDocs = [] }) {
       </div>
 
       {/* Hydration + Macros Overview */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3.5">
         {/* Water Card */}
         <div className="rounded-2xl border border-line bg-paper p-4 shadow-2xs flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between gap-2">
