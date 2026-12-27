@@ -571,7 +571,7 @@ export default function ExerciseManager({
                   return (
                     <div
                       key={ex.id}
-                      className={`group relative rounded-2xl border border-line bg-paper p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-2xs hover:border-teal/40 transition border-l-4 ${
+                      className={`scroll-reveal hover-lift group relative rounded-2xl border border-line bg-paper p-4 sm:p-5 flex flex-col justify-between gap-4 shadow-2xs hover:border-teal/40 transition border-l-4 ${
                         isWeighted ? 'border-l-violet' : 'border-l-teal'
                       }`}
                     >

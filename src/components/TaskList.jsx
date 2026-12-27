@@ -848,7 +848,7 @@ export default function TaskList({
                       )}
                       {isWaiting && (
                         <span
-                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                          className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                             waitingCheckDue
                               ? 'bg-teal text-white border-teal'
                               : 'bg-violet-soft/80 text-violet border-violet/25'
@@ -856,7 +856,7 @@ export default function TaskList({
                           title={task.waitingSince ? `Waiting since ${task.waitingSince}` : 'Waiting on a reply'}
                         >
                           <span>📧</span>
-                          <span className="max-w-[220px] truncate">
+                          <span className="min-w-0 max-w-[220px] truncate">
                             {waitingCheckDue
                               ? `Check email: ${task.waitingOn}'s reply`
                               : `Waiting on ${task.waitingOn}${
@@ -870,7 +870,7 @@ export default function TaskList({
                                 e.stopPropagation();
                                 onWaitingGotReply(task);
                               }}
-                              className={`ml-0.5 rounded-full px-1.5 py-0.25 text-[10px] font-bold transition active:scale-95 ${
+                              className={`ml-0.5 flex-none whitespace-nowrap rounded-full px-1.5 py-0.25 text-[10px] font-bold transition active:scale-95 ${
                                 waitingCheckDue ? 'bg-paper/90 text-teal-dark hover:bg-paper' : 'bg-paper/80 text-violet hover:bg-paper'
                               }`}
                               aria-label={`Reply received for ${task.content}`}
@@ -886,7 +886,7 @@ export default function TaskList({
                                 e.stopPropagation();
                                 onWaitingStill(task, 2);
                               }}
-                              className={`rounded-full px-1.5 py-0.25 text-[10px] font-bold transition active:scale-95 ${
+                              className={`flex-none whitespace-nowrap rounded-full px-1.5 py-0.25 text-[10px] font-bold transition active:scale-95 ${
                                 waitingCheckDue ? 'bg-paper/90 text-teal-dark hover:bg-paper' : 'bg-paper/80 text-violet hover:bg-paper'
                               }`}
                               aria-label={`Still waiting, remind again in 2 days for ${task.content}`}
@@ -1030,7 +1030,7 @@ export default function TaskList({
                   </div>
                 )}
 
-                <div className="flex items-center justify-end gap-1.5 flex-wrap sm:flex-nowrap ml-auto sm:ml-0 max-w-full">
+                <div className="flex items-center justify-end gap-1.5 flex-wrap ml-auto max-w-full">
                   {!isCompleted && onOpenReminder && (
                     <button
                       type="button"

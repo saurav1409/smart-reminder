@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Briefcase,
   Calendar,
@@ -2728,6 +2729,22 @@ export default function TaskBoard({ user }) {
     />
   );
 
+  const navigateView = (nextView) => {
+    const target = nextView || 'board';
+    if (
+      typeof document !== 'undefined' &&
+      typeof document.startViewTransition === 'function' &&
+      appearancePrefs.motionMode !== 'off' &&
+      !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    ) {
+      document.startViewTransition(() => {
+        flushSync(() => setCurrentView(target));
+      });
+      return;
+    }
+    setCurrentView(target);
+  };
+
   return (
     <div
       className={`dayboard-root flex min-h-screen relative transition-colors duration-500 ${
@@ -2746,7 +2763,7 @@ export default function TaskBoard({ user }) {
 
       <Sidebar
         currentView={currentView}
-        setCurrentView={setCurrentView}
+        setCurrentView={navigateView}
         activeTabMeta={activeTabMeta}
         activeTab={activeTab}
         linksAndLists={linksAndLists}
@@ -3522,7 +3539,7 @@ export default function TaskBoard({ user }) {
                     exercises={exercisesList}
                     bodyDocs={bodyDocs}
                     bodyCheckinDue={bodyCheckin.due}
-                    onBack={() => setCurrentView('board')}
+                    onBack={() => navigateView('board')}
                     onOpenAnalysis={setAnalysisWorkoutTask}
                   />
                 </>
@@ -3534,7 +3551,7 @@ export default function TaskBoard({ user }) {
                   medicines={medicines}
                   logs={medicineLogs}
                   now={medicineNow}
-                  onBack={() => setCurrentView('board')}
+                  onBack={() => navigateView('board')}
                   linksAndLists={linksAndLists}
                   onAddToShoppingList={handleAddMedicineToShoppingList}
                 />
@@ -3577,7 +3594,7 @@ export default function TaskBoard({ user }) {
               {currentView === 'templates' && (
                 <TemplateManager
                   user={user}
-                  onBack={() => setCurrentView('board')}
+                  onBack={() => navigateView('board')}
                   onLaunchTemplate={handleLaunchTemplate}
                 />
               )}
@@ -3875,7 +3892,7 @@ export default function TaskBoard({ user }) {
               onNavigate={(view, tab) => {
                 setIsBriefingOpen(false);
                 if (tab) setActiveTab(tab);
-                setCurrentView(view || 'board');
+                navigateView(view || 'board');
               }}
               koshUser={koshUser}
               koshLoading={koshLoading}
