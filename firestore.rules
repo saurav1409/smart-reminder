@@ -187,6 +187,22 @@ service cloud.firestore {
     //   - weightUnit: 'kg' | 'lb'; lengthUnit: 'cm' | 'in'
     //   - goals: map | null (optional, <= 8 keys, metric key -> number)
     //
+    // Collection: nutrition_logs
+    // Document ID: `${uid}_${YYYY-MM-DD}` for daily entries, `${uid}_settings` for settings
+    // Queries: where('userId', '==', user.uid)
+    // Fields (kind 'entry'):
+    //   - userId: string (required, immutable, == request.auth.uid, 1..128 chars)
+    //   - kind: string (required, enum: 'entry' | 'settings')
+    //   - date: string (required for entries, YYYY-MM-DD)
+    //   - waterMl: number | null | '' (optional, 0..20000)
+    //   - meals: list | null (optional, <= 30 items of {slot, name, calories, proteinG, tag, at, id})
+    //   - createdAt: number | timestamp | null | '' (optional, immutable on update if already set)
+    //   - updatedAt: number | timestamp | null | '' (optional)
+    // Fields (kind 'settings'):
+    //   - waterGoalMl: number | null | '' (optional, 500..10000)
+    //   - calorieGoal: number | null | '' (optional, 500..10000)
+    //   - proteinGoalG: number | null | '' (optional, 10..500)
+    //
     // Collection: projects (long-term ideas, e.g. a new flat)
     // Document ID: auto-generated
     // Queries: where('userId', '==', user.uid)
@@ -723,6 +739,23 @@ service cloud.firestore {
         (data.get('goals', null) == null || (data.goals is map && data.goals.size() <= 8));
     }
 
+    function isValidNutritionLog(data) {
+      return data.keys().hasOnly([
+          'userId', 'kind', 'date', 'waterMl', 'meals', 'createdAt', 'updatedAt',
+          'waterGoalMl', 'calorieGoal', 'proteinGoalG'
+        ]) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.kind in ['entry', 'settings'] &&
+        (data.kind != 'entry' || isDateString(data.get('date', null))) &&
+        bmNum(data.get('waterMl', null), 0, 20000) &&
+        (data.get('meals', null) == null || (data.meals is list && data.meals.size() <= 30)) &&
+        bmNum(data.get('waterGoalMl', null), 500, 10000) &&
+        bmNum(data.get('calorieGoal', null), 500, 10000) &&
+        bmNum(data.get('proteinGoalG', null), 10, 500) &&
+        wlTime(data.get('createdAt', null)) &&
+        wlTime(data.get('updatedAt', null));
+    }
+
     function isValidProject(data) {
       return data.keys().hasOnly(['userId', 'name', 'emoji', 'description', 'createdAt', 'updatedAt']) &&
         validString(data.userId, 1, 128) &&
@@ -1071,6 +1104,20 @@ service cloud.firestore {
         uidNotModified() &&
         areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
         isValidBodyMetric(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /nutrition_logs/{entryId} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() &&
+        uidUnchanged() &&
+        isValidNutritionLog(request.resource.data);
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['userId']) &&
+        (!('createdAt' in resource.data) || resource.data.createdAt == null || resource.data.createdAt == '' ||
+          areImmutableFieldsUnchanged(['createdAt'])) &&
+        isValidNutritionLog(request.resource.data);
       allow delete: if isDocOwner();
     }
 

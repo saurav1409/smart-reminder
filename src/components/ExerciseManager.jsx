@@ -12,6 +12,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Utensils,
   X,
 } from 'lucide-react';
 import { db } from '../firebase';
@@ -25,10 +26,12 @@ import { sortExercisesByTaskOrder } from '../utils/reorderUtils';
 import { reorderExercisesInDb } from '../services/taskService';
 
 const BodyView = lazy(() => import('./BodyView'));
+const NutritionView = lazy(() => import('./NutritionView'));
 
 const PAGE_TABS = [
   { key: 'exercises', label: 'Exercises', Icon: Dumbbell },
   { key: 'body', label: 'Body', Icon: Scale },
+  { key: 'nutrition', label: 'Nutrition', Icon: Utensils },
 ];
 
 const TYPE_FILTERS = [
@@ -39,7 +42,9 @@ const TYPE_FILTERS = [
 
 const readSavedTab = () => {
   try {
-    return localStorage.getItem(EXERCISES_TAB_KEY) === 'body' ? 'body' : 'exercises';
+    const saved = localStorage.getItem(EXERCISES_TAB_KEY);
+    if (saved === 'body' || saved === 'nutrition') return saved;
+    return 'exercises';
   } catch {
     return 'exercises';
   }
@@ -73,6 +78,7 @@ export default function ExerciseManager({
   tasks = [],
   exercises = [],
   bodyDocs = [],
+  nutritionDocs = [],
   bodyCheckinDue = false,
   onBack,
   onOpenAnalysis,
@@ -372,16 +378,26 @@ export default function ExerciseManager({
             <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-teal-soft border border-teal/20 flex items-center justify-center text-teal-dark flex-none">
               {pageTab === 'body' ? (
                 <Scale className="w-5 h-5 sm:w-6 sm:h-6" strokeWidth={2.1} />
+              ) : pageTab === 'nutrition' ? (
+                <Utensils className="w-5 h-5 sm:w-6 sm:h-6" strokeWidth={2.1} />
               ) : (
                 <Dumbbell className="w-5 h-5 sm:w-6 sm:h-6" strokeWidth={2.1} />
               )}
             </div>
             <div className="min-w-0">
               <p className="font-mono text-[10.5px] tracking-[0.16em] uppercase text-ink-faint mb-0.5">
-                {pageTab === 'body' ? 'Weight & Measurements' : 'Library & Schedule'}
+                {pageTab === 'body'
+                  ? 'Weight & Measurements'
+                  : pageTab === 'nutrition'
+                    ? 'Hydration & Macros'
+                    : 'Library & Schedule'}
               </p>
               <h1 className="font-display font-extrabold text-xl sm:text-[26px] text-ink m-0 leading-tight tracking-tight">
-                {pageTab === 'body' ? 'Body Check-ins' : 'Training & Exercises'}
+                {pageTab === 'body'
+                  ? 'Body Check-ins'
+                  : pageTab === 'nutrition'
+                    ? 'Food & Water Tracker'
+                    : 'Training & Exercises'}
               </h1>
             </div>
           </div>
@@ -398,13 +414,13 @@ export default function ExerciseManager({
 
         {/* Animated gliding pill switcher */}
         <div
-          className="relative grid grid-cols-2 rounded-2xl bg-mist p-1 mb-6"
+          className="relative grid grid-cols-3 rounded-2xl bg-mist p-1 mb-6"
           role="tablist"
-          aria-label="Exercises and Body sections"
+          aria-label="Exercises, Body, and Nutrition sections"
         >
           <div
             aria-hidden="true"
-            className="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-xl bg-paper shadow-xs transition-transform duration-300 ease-out"
+            className="absolute top-1 bottom-1 left-1 w-[calc(33.333%-3px)] rounded-xl bg-paper shadow-xs transition-transform duration-300 ease-out"
             style={{ transform: `translateX(${Math.max(0, activeTabIdx) * 100}%)` }}
           />
           {PAGE_TABS.map(({ key, label, Icon }) => {
@@ -437,6 +453,10 @@ export default function ExerciseManager({
         {pageTab === 'body' ? (
           <Suspense fallback={<div className="py-16 text-center text-sm text-ink-faint">Loading…</div>}>
             <BodyView user={user} bodyDocs={bodyDocs} tasks={tasks} embedded />
+          </Suspense>
+        ) : pageTab === 'nutrition' ? (
+          <Suspense fallback={<div className="py-16 text-center text-sm text-ink-faint">Loading…</div>}>
+            <NutritionView user={user} nutritionDocs={nutritionDocs} />
           </Suspense>
         ) : (
           <div>

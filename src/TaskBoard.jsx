@@ -4,6 +4,7 @@ import {
   Briefcase,
   Calendar,
   CheckCircle2,
+  Droplets,
   FileText,
   Flame,
   Layers,
@@ -90,6 +91,13 @@ import { useTaskReminders } from './hooks/useTaskReminders';
 import { useWatchlistAlerts } from './hooks/useWatchlistAlerts';
 import { useBodyCheckinReminder } from './hooks/useBodyCheckinReminder';
 import { EXERCISES_TAB_KEY } from './utils/bodyMetricsUtils';
+import {
+  buildNutritionEntryDoc,
+  computeDayNutritionTotals,
+  formatWaterLiters,
+  nutritionEntryDocId,
+  splitNutritionDocs,
+} from './utils/nutritionUtils';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
 import { useAndroidWidgetSync } from './hooks/useAndroidWidgetSync';
 import {
@@ -275,6 +283,7 @@ export default function TaskBoard({ user }) {
   const [pendingShareLink, setPendingShareLink] = useState(null);
   const [bodyDocs, setBodyDocs] = useState([]);
   const [bodyDocsLoaded, setBodyDocsLoaded] = useState(false);
+  const [nutritionDocs, setNutritionDocs] = useState([]);
   const [exercisesList, setExercisesList] = useState([]);
   const [officersList, setOfficersList] = useState([]);
   const [driveSettings, setDriveSettings] = useState({});
@@ -514,6 +523,11 @@ export default function TaskBoard({ user }) {
       },
       (err) => console.error('body metrics listener:', err)
     );
+    const unsubNutrition = onSnapshot(
+      query(collection(db, 'nutrition_logs'), where('userId', '==', user.uid)),
+      (snap) => setNutritionDocs(toList(snap)),
+      (err) => console.error('nutrition logs listener:', err)
+    );
     const unsubEx = onSnapshot(
       query(collection(db, 'exercises'), where('userId', '==', user.uid)),
       (snap) => setExercisesList(toList(snap)),
@@ -554,6 +568,7 @@ export default function TaskBoard({ user }) {
       unsubProjects();
       unsubProjectItems();
       unsubBody();
+      unsubNutrition();
       unsubEx();
       unsubOfficers();
       unsubDriveSettings();
@@ -2729,6 +2744,30 @@ export default function TaskBoard({ user }) {
     />
   );
 
+  const todayNutrition = useMemo(() => {
+    const { entriesByDate, settings } = splitNutritionDocs(nutritionDocs);
+    const entry = entriesByDate.get(currentDate) || null;
+    const totals = computeDayNutritionTotals(entry);
+    return { entry, totals, settings };
+  }, [nutritionDocs, currentDate]);
+
+  const handleQuickAddWater = async (deltaMl) => {
+    if (!user) return;
+    const currentWater = todayNutrition.entry?.waterMl || 0;
+    const payload = buildNutritionEntryDoc(
+      user.uid,
+      currentDate,
+      currentWater + deltaMl,
+      todayNutrition.entry?.meals || [],
+      todayNutrition.entry?.createdAt ?? null
+    );
+    try {
+      await setDoc(doc(db, 'nutrition_logs', nutritionEntryDocId(user.uid, currentDate)), payload);
+    } catch (err) {
+      console.error('quick add water failed:', err);
+    }
+  };
+
   const navigateView = (nextView) => {
     const target = nextView || 'board';
     if (
@@ -3282,6 +3321,53 @@ export default function TaskBoard({ user }) {
                           onLogMinimum={handleLogMinimumWorkout}
                         />
                       )}
+                      {(activeTab === 'today' || activeTab === 'workout') && (
+                        <div className="mb-3 rounded-2xl border border-line bg-mist/45 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-7 h-7 rounded-xl bg-teal-soft text-teal-dark flex items-center justify-center flex-none">
+                              <Droplets className="w-3.5 h-3.5" />
+                            </span>
+                            <div className="text-xs leading-tight min-w-0">
+                              <span className="font-bold text-ink tabular-nums">
+                                {formatWaterLiters(todayNutrition.totals.waterMl)}
+                              </span>
+                              <span className="text-ink-faint"> / {formatWaterLiters(todayNutrition.settings.waterGoalMl)}</span>
+                              <span className="mx-1.5 text-ink-faint">·</span>
+                              <span className="font-semibold text-violet tabular-nums">{todayNutrition.totals.proteinG}g P</span>
+                              <span className="mx-1 text-ink-faint">·</span>
+                              <span className="text-ink-soft tabular-nums">{todayNutrition.totals.calories} kcal</span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleQuickAddWater(250)}
+                              className="h-7 px-2.5 rounded-lg bg-teal-soft text-teal-dark hover:bg-teal hover:text-white text-[11px] font-bold transition active:scale-95 cursor-pointer"
+                            >
+                              +250ml
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickAddWater(500)}
+                              className="h-7 px-2.5 rounded-lg bg-teal-soft text-teal-dark hover:bg-teal hover:text-white text-[11px] font-bold transition active:scale-95 cursor-pointer"
+                            >
+                              +500ml
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                try {
+                                  localStorage.setItem(EXERCISES_TAB_KEY, 'nutrition');
+                                } catch {}
+                                navigateView('exercises');
+                              }}
+                              className="h-7 px-2.5 rounded-lg bg-paper border border-line text-ink-soft hover:text-ink text-[11px] font-semibold transition cursor-pointer"
+                            >
+                              Log Meal
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       {activeTab === 'work' && (
                         <div className="flex flex-col gap-2.5">
@@ -3538,6 +3624,7 @@ export default function TaskBoard({ user }) {
                     tasks={tasks}
                     exercises={exercisesList}
                     bodyDocs={bodyDocs}
+                    nutritionDocs={nutritionDocs}
                     bodyCheckinDue={bodyCheckin.due}
                     onBack={() => navigateView('board')}
                     onOpenAnalysis={setAnalysisWorkoutTask}
