@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildOutstandingWorkExcelRows,
   buildOutstandingWorkReport,
   buildOutstandingWorkText,
   buildOutstandingWorkWordHtml,
@@ -85,4 +86,14 @@ test('buildOutstandingWorkReport aggregates steps, date-wise updates, and exclud
   const html = buildOutstandingWorkWordHtml(report);
   assert.equal(html.includes('Outstanding Work Tasks'), true);
   assert.equal(html.includes('Baggage issue'), true);
+
+  const excelRows = buildOutstandingWorkExcelRows(report);
+  assert.equal(excelRows.length, 3);
+  assert.equal(excelRows[0]['S.No'], 1);
+  assert.equal(excelRows[0]['Task / Subject'], 'Baggage issue');
+  assert.equal(excelRows[1]['S.No'], '');
+  assert.equal(excelRows[1]['Task / Subject'], '   ↳ Get JS AD approval');
+  assert.equal(excelRows[1].Status, 'Done');
+  assert.equal(excelRows[2]['Task / Subject'], '   ↳ Receive revised invoice');
+  assert.equal(excelRows[2].Status, 'Pending');
 });

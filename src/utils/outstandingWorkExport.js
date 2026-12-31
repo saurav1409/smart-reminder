@@ -172,6 +172,55 @@ export function buildOutstandingWorkReport(
   return { items, stats, generatedDate: todayStr };
 }
 
+export function buildOutstandingWorkExcelRows(report) {
+  const { items = [] } = report || {};
+  const taskRows = [];
+
+  items.forEach((item, idx) => {
+    taskRows.push({
+      'S.No': idx + 1,
+      'Task / Subject': item.title,
+      Status: item.statusLabel,
+      Priority: item.priority,
+      Officer: item.officerName || '—',
+      'File No.': item.officerFileNo || '—',
+      'Due Date': item.dueDate || '—',
+      'Days Since Action': item.daysSinceAction ?? 0,
+      'Waiting On': item.waitingOn
+        ? `${item.waitingOn}${item.waitingSince ? ` (since ${item.waitingSince})` : ''}`
+        : '—',
+      'Steps Progress': item.totalSteps > 0 ? `${item.doneSteps}/${item.totalSteps} done` : 'No steps',
+      'Date-wise Updates': item.updates.length
+        ? item.updates.map((u) => `${u.date}: ${u.text}`).join('\n')
+        : '—',
+      'Latest Update': item.latestUpdate ? `${item.latestUpdate.date}: ${item.latestUpdate.text}` : '—',
+      Tags: item.tags.join(', ') || '—',
+      'PDFs Attached': item.attachmentsCount || 0,
+    });
+
+    item.steps.forEach((step) => {
+      taskRows.push({
+        'S.No': '',
+        'Task / Subject': `   ↳ ${step.content}`,
+        Status: step.done ? (step.completedDate ? `Done (${step.completedDate})` : 'Done') : 'Pending',
+        Priority: '',
+        Officer: '',
+        'File No.': '',
+        'Due Date': '',
+        'Days Since Action': '',
+        'Waiting On': '',
+        'Steps Progress': '',
+        'Date-wise Updates': '',
+        'Latest Update': '',
+        Tags: '',
+        'PDFs Attached': '',
+      });
+    });
+  });
+
+  return taskRows;
+}
+
 export async function exportOutstandingWorkToExcel(report) {
   const XLSX = await import('xlsx');
   const workbook = XLSX.utils.book_new();
@@ -191,27 +240,7 @@ export async function exportOutstandingWorkToExcel(report) {
   summarySheet['!cols'] = [{ wch: 28 }, { wch: 44 }];
   XLSX.utils.book_append_sheet(workbook, summarySheet, 'Executive Summary');
 
-  const taskRows = items.map((item, idx) => ({
-    'S.No': idx + 1,
-    'Task / Subject': item.title,
-    Status: item.statusLabel,
-    Priority: item.priority,
-    Officer: item.officerName || '—',
-    'File No.': item.officerFileNo || '—',
-    'Due Date': item.dueDate || '—',
-    'Days Since Action': item.daysSinceAction ?? 0,
-    'Waiting On': item.waitingOn ? `${item.waitingOn}${item.waitingSince ? ` (since ${item.waitingSince})` : ''}` : '—',
-    'Steps Progress': item.totalSteps > 0 ? `${item.doneSteps}/${item.totalSteps} done` : 'No steps',
-    'Steps Detail': item.steps.length
-      ? item.steps.map((s) => `${s.done ? '[Done]' : '[Pending]'} ${s.content}`).join('\n')
-      : '—',
-    'Date-wise Updates': item.updates.length
-      ? item.updates.map((u) => `${u.date}: ${u.text}`).join('\n')
-      : '—',
-    'Latest Update': item.latestUpdate ? `${item.latestUpdate.date}: ${item.latestUpdate.text}` : '—',
-    Tags: item.tags.join(', ') || '—',
-    'PDFs Attached': item.attachmentsCount || 0,
-  }));
+  const taskRows = buildOutstandingWorkExcelRows(report);
 
   const tasksSheet = XLSX.utils.json_to_sheet(
     taskRows.length > 0
@@ -220,7 +249,7 @@ export async function exportOutstandingWorkToExcel(report) {
   );
   tasksSheet['!cols'] = [
     { wch: 6 },
-    { wch: 36 },
+    { wch: 38 },
     { wch: 20 },
     { wch: 10 },
     { wch: 22 },
@@ -229,7 +258,6 @@ export async function exportOutstandingWorkToExcel(report) {
     { wch: 16 },
     { wch: 24 },
     { wch: 15 },
-    { wch: 42 },
     { wch: 52 },
     { wch: 38 },
     { wch: 18 },
