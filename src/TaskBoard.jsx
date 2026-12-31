@@ -204,6 +204,7 @@ const LinksView = lazy(() => import('./components/LinksView'));
 const WatchlistView = lazy(() => import('./components/WatchlistView'));
 const ProjectsView = lazy(() => import('./components/ProjectsView'));
 const AparReportModal = lazy(() => import('./components/AparReportModal'));
+const OutstandingWorkExportModal = lazy(() => import('./components/OutstandingWorkExportModal'));
 const MorningBriefingModal = lazy(() => import('./components/MorningBriefingModal'));
 
 const COLUMN_META = {
@@ -361,6 +362,7 @@ export default function TaskBoard({ user }) {
   const [analysisWorkoutTask, setAnalysisWorkoutTask] = useState(null);
   const [reminderModalTask, setReminderModalTask] = useState(null);
   const [isAparModalOpen, setIsAparModalOpen] = useState(false);
+  const [isOutstandingExportOpen, setIsOutstandingExportOpen] = useState(false);
   const [isBriefingOpen, setIsBriefingOpen] = useState(false);
   const [briefingSettings, setBriefingSettings] = useState(() => loadBriefingSettings());
   const [koshUser, setKoshUser] = useState(null);
@@ -3502,6 +3504,16 @@ export default function TaskBoard({ user }) {
 
                             <button
                               type="button"
+                              onClick={() => setIsOutstandingExportOpen(true)}
+                              className="inline-flex items-center gap-1.5 text-[11.5px] sm:text-xs font-semibold px-3 py-1.5 rounded-full bg-violet-soft text-violet border border-violet/25 hover:bg-violet hover:text-white transition active:scale-95 whitespace-nowrap cursor-pointer"
+                              title="Export all outstanding work tasks with steps and date-wise updates for your manager"
+                            >
+                              <Briefcase className="w-3.5 h-3.5" strokeWidth={2.1} />
+                              <span>Manager Brief</span>
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={() => setIsAparModalOpen(true)}
                               className="inline-flex items-center gap-1.5 text-[11.5px] sm:text-xs font-semibold px-3 py-1.5 rounded-full bg-amber-soft text-amber-dark border border-amber/30 hover:bg-amber hover:text-white transition active:scale-95 whitespace-nowrap cursor-pointer"
                               title="Export Work tasks and remarks for annual self-appraisal"
@@ -3952,6 +3964,14 @@ export default function TaskBoard({ user }) {
             />
           </Suspense>
         )}
+
+        <Suspense fallback={null}>
+          <OutstandingWorkExportModal
+            isOpen={isOutstandingExportOpen}
+            onClose={() => setIsOutstandingExportOpen(false)}
+            tasks={tasks}
+          />
+        </Suspense>
 
         {isModalOpen && (
           <Suspense fallback={null}>
