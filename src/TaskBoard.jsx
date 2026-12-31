@@ -1544,12 +1544,17 @@ export default function TaskBoard({ user }) {
         const nowMs = Date.now();
         const todayStr = formatLocalDate(new Date());
         const nextReminderAt = getNextReminderAt(task, todayStr);
-        const batch = writeBatch(db);
-        batch.update(doc(db, 'tasks', taskId), {
+        const existingCompletedDates = Array.isArray(task.completedDates)
+          ? task.completedDates.filter((d) => typeof d === 'string' && d)
+          : [];
+        const nextCompletedDates = existingCompletedDates.includes(todayStr)
+          ? existingCompletedDates
+          : [...existingCompletedDates, todayStr];
+        const completionPayload = {
           column: 'completed',
           previousColumn: task.column,
           completedDate: todayStr,
-          completedDates: arrayUnion(todayStr),
+          completedDates: nextCompletedDates,
           reminderAt: nextReminderAt,
           lastActionAt: nowMs,
           ...(task.taskType === 'routine'
@@ -1560,18 +1565,37 @@ export default function TaskBoard({ user }) {
                 ),
               }
             : {}),
-        });
-        if (task.parentId && tasks.some((p) => p.id === task.parentId)) {
-          batch.update(doc(db, 'tasks', task.parentId), { lastActionAt: nowMs });
+        };
+        const hasValidParent = Boolean(task.parentId && tasks.some((p) => p.id === task.parentId));
+        const commitCompletion = async (payload) => {
+          if (hasValidParent) {
+            const batch = writeBatch(db);
+            batch.update(doc(db, 'tasks', taskId), payload);
+            batch.update(doc(db, 'tasks', task.parentId), { lastActionAt: nowMs });
+            await batch.commit();
+          } else {
+            await updateDoc(doc(db, 'tasks', taskId), payload);
+          }
+        };
+        let usedFallbackWithoutCompletedDates = false;
+        try {
+          await commitCompletion(completionPayload);
+        } catch (primaryErr) {
+          if (primaryErr?.code === 'permission-denied') {
+            const { completedDates: _omitted, ...fallbackPayload } = completionPayload;
+            await commitCompletion(fallbackPayload);
+            usedFallbackWithoutCompletedDates = true;
+          } else {
+            throw primaryErr;
+          }
         }
-        await batch.commit();
         if (!task.parentId) {
           showToast(`Completed "${task.content}"`, {
             onUndo: async () => {
               await updateDoc(doc(db, 'tasks', taskId), {
                 column: task.column,
                 lastActionAt: Date.now(),
-                completedDates: arrayRemove(todayStr),
+                ...(!usedFallbackWithoutCompletedDates ? { completedDates: arrayRemove(todayStr) } : {}),
                 completedDate: task.completedDate ?? null,
                 reminderAt: task.reminderAt ?? null,
                 ...(task.taskType === 'routine' ? { routineNextIndex: task.routineNextIndex ?? null } : {}),
