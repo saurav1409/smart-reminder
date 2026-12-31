@@ -11,6 +11,7 @@ const DATED_LINE_RE = /^(\d{4}-\d{2}-\d{2})\s*[:\-–—]\s*(.+)$/;
 const isWorkRootTask = (task) =>
   Boolean(task) &&
   !task.isDeleted &&
+  !task.parentId &&
   task.isMain !== false &&
   task.column !== 'completed' &&
   (task.column === 'work' || task.previousColumn === 'work');
@@ -70,7 +71,7 @@ export function buildOutstandingWorkReport(
   const subtasksByParent = new Map();
 
   activeTasks.forEach((t) => {
-    if (t.isMain === false && t.parentId) {
+    if (t.parentId) {
       const list = subtasksByParent.get(t.parentId) || [];
       list.push(t);
       subtasksByParent.set(t.parentId, list);
@@ -93,7 +94,7 @@ export function buildOutstandingWorkReport(
     );
     const steps = rawSubs.map((s) => ({
       id: s.id,
-      content: String(s.content || '').trim(),
+      content: String(s.content || '').replace(/^\s*↳\s*/, '').trim(),
       done: s.column === 'completed',
       completedDate: s.completedDate || '',
     }));

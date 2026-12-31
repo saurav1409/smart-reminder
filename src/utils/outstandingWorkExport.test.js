@@ -39,10 +39,9 @@ test('buildOutstandingWorkReport aggregates steps, date-wise updates, and exclud
     {
       id: 's2',
       parentId: 'w1',
-      isMain: false,
       isDeleted: false,
       column: 'work',
-      content: 'Receive revised invoice',
+      content: '↳ Receive revised invoice',
       order: 2,
     },
     {

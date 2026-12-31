@@ -30,6 +30,7 @@ export default function OutstandingWorkExportModal({ isOpen, onClose, tasks = []
     tasks.forEach((t) => {
       if (
         !t.isDeleted &&
+        !t.parentId &&
         t.isMain !== false &&
         t.column !== 'completed' &&
         (t.column === 'work' || t.previousColumn === 'work') &&
