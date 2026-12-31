@@ -1,9 +1,12 @@
 import { formatLocalDate } from './dateUtils.js';
 import {
+  arrangeWorkTasks,
   getDaysSinceLastAction,
   getWorkUrgency,
   normalizeProgressNotes,
   normalizeWaitingOn,
+  sortWorkTasks,
+  WORK_SORT_OPTIONS,
 } from './taskReminderUtils.js';
 
 const DATED_LINE_RE = /^(\d{4}-\d{2}-\d{2})\s*[:\-–—]\s*(.+)$/;
@@ -65,7 +68,7 @@ export function extractDateWiseUpdates(task) {
 export function buildOutstandingWorkReport(
   tasks = [],
   todayStr = formatLocalDate(new Date()),
-  { includeWaiting = true, officerFilter = 'all' } = {}
+  { includeWaiting = true, officerFilter = 'all', sortBy = WORK_SORT_OPTIONS.DEFAULT, now = new Date() } = {}
 ) {
   const activeTasks = tasks.filter((t) => !t.isDeleted);
   const subtasksByParent = new Map();
@@ -78,7 +81,7 @@ export function buildOutstandingWorkReport(
     }
   });
 
-  const roots = activeTasks.filter((t) => {
+  const filteredRoots = activeTasks.filter((t) => {
     if (!isWorkRootTask(t)) return false;
     if (!includeWaiting && normalizeWaitingOn(t.waitingOn)) return false;
     if (officerFilter && officerFilter !== 'all') {
@@ -87,6 +90,13 @@ export function buildOutstandingWorkReport(
     }
     return true;
   });
+
+  const ordered =
+    sortBy && sortBy !== WORK_SORT_OPTIONS.DEFAULT
+      ? sortWorkTasks(filteredRoots, activeTasks, sortBy, now)
+      : filteredRoots;
+  const { check, urgent, normal, waiting } = arrangeWorkTasks(ordered, todayStr, now);
+  const roots = [...check, ...urgent, ...normal, ...waiting];
 
   const items = roots.map((task) => {
     const rawSubs = (subtasksByParent.get(task.id) || []).sort(
@@ -136,27 +146,6 @@ export function buildOutstandingWorkReport(
       attachmentsCount: attachments.length,
       onTodayBoard: task.column === 'today',
     };
-  });
-
-  // Sort: overdue -> today -> soon -> active (by priority & days stale) -> waiting
-  const rankItem = (item) => {
-    if (item.urgency === 'overdue') return 0;
-    if (item.urgency === 'today') return 1;
-    if (item.urgency === 'soon') return 2;
-    if (item.waitingOn) return 4;
-    return 3;
-  };
-  const priorityRank = { High: 0, Normal: 1, Low: 2 };
-
-  items.sort((a, b) => {
-    const rDiff = rankItem(a) - rankItem(b);
-    if (rDiff !== 0) return rDiff;
-    if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) {
-      return a.dueDate.localeCompare(b.dueDate);
-    }
-    const pDiff = (priorityRank[a.priority] ?? 1) - (priorityRank[b.priority] ?? 1);
-    if (pDiff !== 0) return pDiff;
-    return (b.daysSinceAction ?? 0) - (a.daysSinceAction ?? 0);
   });
 
   const stats = {

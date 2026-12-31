@@ -3969,7 +3969,8 @@ export default function TaskBoard({ user }) {
           <OutstandingWorkExportModal
             isOpen={isOutstandingExportOpen}
             onClose={() => setIsOutstandingExportOpen(false)}
-            tasks={tasks}
+            tasks={sortedTasks}
+            workSortBy={workSortBy}
           />
         </Suspense>
 

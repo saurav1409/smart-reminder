@@ -16,7 +16,7 @@ import {
   exportOutstandingWorkToWord,
 } from '../utils/outstandingWorkExport';
 
-export default function OutstandingWorkExportModal({ isOpen, onClose, tasks = [] }) {
+export default function OutstandingWorkExportModal({ isOpen, onClose, tasks = [], workSortBy = 'default' }) {
   const [includeWaiting, setIncludeWaiting] = useState(true);
   const [officerFilter, setOfficerFilter] = useState('all');
   const [exportingExcel, setExportingExcel] = useState(false);
@@ -47,8 +47,9 @@ export default function OutstandingWorkExportModal({ isOpen, onClose, tasks = []
       buildOutstandingWorkReport(tasks, todayStr, {
         includeWaiting,
         officerFilter,
+        sortBy: workSortBy,
       }),
-    [tasks, todayStr, includeWaiting, officerFilter]
+    [tasks, todayStr, includeWaiting, officerFilter, workSortBy]
   );
 
   const handleExcel = async () => {
