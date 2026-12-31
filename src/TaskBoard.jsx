@@ -1576,17 +1576,22 @@ export default function TaskBoard({ user }) {
             },
           });
         }
-        const awardRes = await awardUserXP(user.uid, 'task_complete', 10, taskId, {
-          dedupeTaskId: true,
-        });
-        // Subtasks don't count toward the "complete N tasks" daily challenge.
-        if (awardRes?.awarded !== false && !task.parentId) {
-          await incrementDailyChallenge(user.uid);
+        try {
+          const awardRes = await awardUserXP(user.uid, 'task_complete', 10, taskId, {
+            dedupeTaskId: true,
+          });
+          // Subtasks don't count toward the "complete N tasks" daily challenge.
+          if (awardRes?.awarded !== false && !task.parentId) {
+            await incrementDailyChallenge(user.uid);
+          }
+          await updateStreak(user.uid);
+        } catch (rewardErr) {
+          console.warn('Rewards update skipped after task completion:', rewardErr);
         }
-        await updateStreak(user.uid);
       } catch (err) {
         console.error('Failed to complete task:', err);
-        showToast("Couldn't complete task. Check your connection.", { type: 'error' });
+        const detail = err?.code ? ` (${err.code})` : '';
+        showToast(`Couldn't complete task${detail}. Check your connection.`, { type: 'error' });
       } finally {
         completingIdsRef.current.delete(taskId);
         setCompletingTaskId((curr) => (curr === taskId ? null : curr));
