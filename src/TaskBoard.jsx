@@ -1543,13 +1543,14 @@ export default function TaskBoard({ user }) {
       try {
         const nowMs = Date.now();
         const todayStr = formatLocalDate(new Date());
+        const nextReminderAt = getNextReminderAt(task, todayStr);
         const batch = writeBatch(db);
         batch.update(doc(db, 'tasks', taskId), {
           column: 'completed',
           previousColumn: task.column,
           completedDate: todayStr,
           completedDates: arrayUnion(todayStr),
-          reminderAt: getNextReminderAt(task, todayStr),
+          reminderAt: nextReminderAt,
           lastActionAt: nowMs,
           ...(task.taskType === 'routine'
             ? {
@@ -1560,7 +1561,7 @@ export default function TaskBoard({ user }) {
               }
             : {}),
         });
-        if (task.parentId) {
+        if (task.parentId && tasks.some((p) => p.id === task.parentId)) {
           batch.update(doc(db, 'tasks', task.parentId), { lastActionAt: nowMs });
         }
         await batch.commit();
