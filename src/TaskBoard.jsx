@@ -1583,8 +1583,20 @@ export default function TaskBoard({ user }) {
         } catch (primaryErr) {
           if (primaryErr?.code === 'permission-denied') {
             const { completedDates: _omitted, ...fallbackPayload } = completionPayload;
-            await commitCompletion(fallbackPayload);
-            usedFallbackWithoutCompletedDates = true;
+            try {
+              await commitCompletion(fallbackPayload);
+              usedFallbackWithoutCompletedDates = true;
+            } catch (fallbackErr) {
+              if (fallbackErr?.code === 'permission-denied') {
+                await commitCompletion({
+                  column: 'completed',
+                  lastActionAt: nowMs,
+                });
+                usedFallbackWithoutCompletedDates = true;
+              } else {
+                throw fallbackErr;
+              }
+            }
           } else {
             throw primaryErr;
           }
