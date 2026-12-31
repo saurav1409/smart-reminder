@@ -89,8 +89,18 @@ test('buildOutstandingWorkReport aggregates steps, date-wise updates, and exclud
 
   const excelRows = buildOutstandingWorkExcelRows(report);
   assert.equal(excelRows.length, 3);
+  assert.deepEqual(Object.keys(excelRows[0]), [
+    'S.No',
+    'Task / Subject',
+    'Status',
+    'Date-wise Updates',
+    'Priority',
+    'Tags',
+    'PDFs Attached',
+  ]);
   assert.equal(excelRows[0]['S.No'], 1);
   assert.equal(excelRows[0]['Task / Subject'], 'Baggage issue');
+  assert.equal(excelRows[0]['Date-wise Updates'].includes('2026-12-31: Email sent to packer'), true);
   assert.equal(excelRows[1]['S.No'], '');
   assert.equal(excelRows[1]['Task / Subject'], '   ↳ Get JS AD approval');
   assert.equal(excelRows[1].Status, 'Done');

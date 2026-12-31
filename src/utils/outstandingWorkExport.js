@@ -170,19 +170,10 @@ export function buildOutstandingWorkExcelRows(report) {
       'S.No': idx + 1,
       'Task / Subject': item.title,
       Status: item.statusLabel,
-      Priority: item.priority,
-      Officer: item.officerName || '—',
-      'File No.': item.officerFileNo || '—',
-      'Due Date': item.dueDate || '—',
-      'Days Since Action': item.daysSinceAction ?? 0,
-      'Waiting On': item.waitingOn
-        ? `${item.waitingOn}${item.waitingSince ? ` (since ${item.waitingSince})` : ''}`
-        : '—',
-      'Steps Progress': item.totalSteps > 0 ? `${item.doneSteps}/${item.totalSteps} done` : 'No steps',
       'Date-wise Updates': item.updates.length
         ? item.updates.map((u) => `${u.date}: ${u.text}`).join('\n')
         : '—',
-      'Latest Update': item.latestUpdate ? `${item.latestUpdate.date}: ${item.latestUpdate.text}` : '—',
+      Priority: item.priority,
       Tags: item.tags.join(', ') || '—',
       'PDFs Attached': item.attachmentsCount || 0,
     });
@@ -192,15 +183,8 @@ export function buildOutstandingWorkExcelRows(report) {
         'S.No': '',
         'Task / Subject': `   ↳ ${step.content}`,
         Status: step.done ? (step.completedDate ? `Done (${step.completedDate})` : 'Done') : 'Pending',
-        Priority: '',
-        Officer: '',
-        'File No.': '',
-        'Due Date': '',
-        'Days Since Action': '',
-        'Waiting On': '',
-        'Steps Progress': '',
         'Date-wise Updates': '',
-        'Latest Update': '',
+        Priority: '',
         Tags: '',
         'PDFs Attached': '',
       });
@@ -238,19 +222,12 @@ export async function exportOutstandingWorkToExcel(report) {
   );
   tasksSheet['!cols'] = [
     { wch: 6 },
-    { wch: 38 },
-    { wch: 20 },
-    { wch: 10 },
+    { wch: 42 },
     { wch: 22 },
+    { wch: 58 },
+    { wch: 10 },
     { wch: 18 },
-    { wch: 12 },
-    { wch: 16 },
-    { wch: 24 },
-    { wch: 15 },
-    { wch: 52 },
-    { wch: 38 },
-    { wch: 18 },
-    { wch: 13 },
+    { wch: 14 },
   ];
   XLSX.utils.book_append_sheet(workbook, tasksSheet, 'Outstanding Tasks');
 
